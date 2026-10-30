@@ -1,5 +1,59 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🔧 Surtidores 5 y 6 en `CALLING` ("LLAMANDO") — 2026-10-30 — RESUELTO
+
+**Procedimiento documentado: `docs/SOP_DESTRABAR_SURTIDOR_CALLING.md`**
+
+Reporte: los dos surtidores del armario **DIESEL I2** (pump 5 y 6 = hose 7 y 8, `dispenser_id` 3)
+quedaron en `CALLING` y no salían de ahí. La isla de diésel estuvo fuera de servicio ~3 h 45 min.
+
+**Diagnóstico (descartado y confirmado):**
+
+- ❌ **No había transacción bloqueada.** El Wayne respondió `SSF_TRANS_PAY_ERROR_SALE_ALREADY_CLEARED`
+  a nuestro `CLEAR` y `ST=OK` al `UNLOCK` para las dos ventas (`SA 32090` pump 5 $180,01 y
+  `SA 32088` pump 6 $25,00). Totalizadores idénticos y `iaReadPumpLastSale` en `0.000/0.000`
+  → **cero combustible despachado sin registrar**, nada que reconciliar.
+- ❌ No fue Fusion (reconecta solo, `NRestarts=0`, up desde 2026-10-16) ni FusionBridge.
+- ✅ **Era la placa del surtidor** (latch). `CLOSE`+`OPEN` en la consola volvía a `CALLING` en
+  **184 ms** (`clearPerpetualCalling` → `[ERROR] → [CALLING]`).
+- ✅ **El corte de energía al armario DIESEL I2 (30–60 s) liberó pump 5** (09:48:55 → `IDLE`) y
+  volvió a vender diésel con normalidad (09:58 `AUTHORIZED(CALL_WAITING) → FUELLING`).
+- ⚠️ **Pump 6**: sin eventos desde 09:23:35 y display encendido en `0.00` (igual que un pump IDLE)
+  → **estado congelado en Fusion**, cosmético; se resincroniza reiniciando `fusion-bridge`
+  cuando todo esté `IDLE` (manda `REQ_PUMP_STATUS_ID_000`). **No** se reinicia el Fusion.
+
+**Claves para la próxima vez:**
+
+1. `CALLING` = señal del **switch de pistola**, no un bloqueo. **En `CALLING` se puede vender**
+   (el preset pasa por `MONEY_PRESET+CALL_WAITING`).
+2. Display en `0.00` = pantalla de reposo normal, **no** una venta pendiente.
+3. `REAUTH` es solo para `PAUSED`; `STOP`/`CLEAR_STOP` no tocan el latch de llamado.
+4. Un pump **sin eventos nuevos** + display normal = estado congelado en Fusion → reiniciar el
+   **bridge**, nunca el Fusion.
+
+- [x] SOP creado: `docs/SOP_DESTRABAR_SURTIDOR_CALLING.md`
+- [ ] **Pump 6** — reiniciar `fusion-bridge` con todos los surtidores `IDLE` para resincronizar
+- [ ] Alerta de `CALLING` > 15 min sin despacho (requiere activación explícita y aprobación)
+- [ ] Exponer `REQ_GET_PUMP_SALES` / `REQ_GET_SALE_DETAIL` en el bridge (hoy no existen):
+      permiten recuperar el `SA` de una venta sin depender del log ni de la consola Fusion
+
+**Bugs detectados durante el incidente (backlog, sin impacto hoy):**
+
+- [ ] **Handshake de pago frágil** (`pos/src/lib/components/SaleWizard.svelte:642`): es
+      fire-and-forget en el navegador, con `.catch(() => {})`, y **se omite entero** si falta
+      `collectOrder.fusionSaleId`. La venta `32088` (pump 6, cobrada 06:06:09) **nunca ejecutó el
+      handshake**. Además el Wayne ya limpia solo (`SALE_ALREADY_CLEARED`). Fix: persistir
+      `fusion_sale_id` + estado del handshake por despacho y ejecutarlo **en el backend con
+      reintentos y log del resultado** (nunca en el navegador ni en silencio).
+- [ ] **Eventos duplicados en el bridge**: cada evento se procesa dos veces (`New transaction` y
+      `completeDispatch body` aparecen duplicados; `/api/dispensers` refleja doble transición).
+      Es idempotente por suerte (los `completeDispatch OK` salen con `attempt 1`).
+- [ ] **Sesión expirada en medio del cobro**: 3 × `HTTP 401` en
+      `POST /api/pos/dispatches/.../collect` (06:08:25–28); al re-loguear se pierde el
+      `fusionSaleId` en memoria.
+
+---
+
 ## ✅ Dashboard Admin — Utilidad, costos y operación (2026-10-26) — v0.40.0 → v0.40.8
 
 **Estado de producción (2026-10-26):**
@@ -125,23 +179,26 @@
 - **Contado:** $8.875 el día 0 (instalación + sistema + primer soporte) y
   $175/mes. Costo a 5 años: **$19.200** ($320/mes equivalente, dentro del rango
   de mercado $150–$500/estación/mes).
-- **Financiado (20% inicial + 12% anual):**
-  - 24 m: $3.157 el día 0 y **$457/mes**; total $13.679
-  - 36 m: $3.074 el día 0 y **$374/mes**; total $16.174
-  - 48 m: $3.033 el día 0 y **$333/mes**; total $18.684
+- **Financiado (20% inicial + 15% anual — v4.2):**
+  - 24 m: $3.166 el día 0 y **$466/mes**; total $13.884
+  - 36 m: $3.083 el día 0 y **$383/mes**; total $16.488
+  - 48 m: $3.042 el día 0 y **$342/mes**; total $19.116
+  - La tasa subió de 12% a 15% el 2026-10-28 (tasa bancaria): al 12% el
+    financiamiento perdía ~$220 por venta si el capital costaba 15%. Escenarios
+    comparados en ANALISIS §7.5.
 - **Redes:** licencia 2.ª–3.ª al 60%, 4.ª–6.ª al 50%, 7.ª+ al 40%; instalación y
   soporte por estación.
 - **Benchmark:** SaaS de gasolineras $150–$500/estación/mes; SAP B1 cloud
   $40–$110/usuario/mes; mantenimiento ERP 18–22% de la licencia; POS de pista
   internacional $10.000–$20.000+/sitio.
-- **Archivos:** `comercial/ANALISIS_PRECIOS.md` (v4.1), `comercial/brochure.html`
+- **Archivos:** `comercial/ANALISIS_PRECIOS.md` (v4.2), `comercial/brochure.html`
   (p.10 rediseñada), `comercial/brochure.pdf` (12 páginas, regenerado),
   `comercial/cotizador.html` (**v5: parametrizable + JSON**) y `comercial/README.md`.
 - **Cotizador v5 (parametrizable, 2026-10-20):** panel “Parámetros de cálculo”
   con todos los valores editables (rubros, % inicial, tasa, plazos, islas,
   tramos por pistolas, descuento de red y catálogo de conceptos adicionales);
   persistencia en `localStorage`; Exportar/Importar JSON por prospecto;
-  Restablecer lista v4.1; aviso “parámetros modificados”; validación visible
+  Restablecer lista v4.2; aviso “parámetros modificados”; validación visible
   (no calcula con datos inválidos); comparación de las 4 modalidades y cálculo
   paso a paso (interno, no se imprime). Sigue siendo un HTML autónomo.
 - **v4.1 (misma fecha) — método y horizonte:** el análisis documenta **cómo se
@@ -149,7 +206,7 @@
   margen anual del cliente, soporte 18–22% + hosting + Key49) y separa dato de
   supuesto (§5.6). Se agregó la columna **Costo a 5 años** en brochure p.10,
   análisis §4.2, cotizador y README: el contado es el más barato ($19.200 vs
-  $19.979 / $20.374 / $20.784); antes la tabla comparaba 60 meses contra 24/36/48
+  $20.184 / $20.688 / $21.216); antes la tabla comparaba 60 meses contra 24/36/48
   y hacía parecer más barato financiar. El **payback** del anexo quedó corregido:
   “0,05% de merma” daba 15 meses, no 6; la cifra para pagar en 12 meses es
   **0,09% del volumen** (~110 gal/mes). Además se acotó “pago mixto” a API (la

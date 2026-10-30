@@ -135,11 +135,12 @@ powerfin_pos_gas/
 │   ├── DISPATCH_AUDIT.md        ← Auditoría: 40 guardias del flujo de despacho
 │   ├── KEY49-INTEGRATION-GUIDE.md / SOP_REENVIO_SRI_KEY49.md ← SRI electrónico
 │   └── (más: CUADRE_CAJA, TOPOLOGIA_DISPENSADORES, SISTEMA_PRUEBAS, SOP_*, ...)
+│       SOP_DESTRABAR_SURTIDOR_PAUSED.md · SOP_DESTRABAR_SURTIDOR_CALLING.md
 ├── pos_backend/                 ← Python FastAPI backend (+ /api/admin/*)
 ├── fusion-bridge/               ← Quarkus sub-project (Java 21)
 ├── pos/                         ← SvelteKit sub-project — Powerfin POS
 ├── admin/                       ← SvelteKit sub-project — Powerfin Admin (independiente)
-├── comercial/                   ← Propuesta comercial: brochure, precios v4.1, cotizador, hoja y guión de reunión
+├── comercial/                   ← Propuesta comercial: brochure, precios v4.2, cotizador, hoja y guión de reunión
 └── scripts/                     ← deploy-to-server.sh (frontend/backend/admin/all)
 ```
 
@@ -388,6 +389,10 @@ Ready for production integration with POS frontend.
 - Logging: `io.quarkus.logging.Log` — never `System.out.println`
 - Rescate de surtidor: `POST /api/dispatch/reauth` → `REQ_PUMP_REAUTH_ID_XXX` es el **único**
   comando que saca un surtidor de `PAUSED` → `docs/SOP_DESTRABAR_SURTIDOR_PAUSED.md`
+- Surtidor en `CALLING` ("LLAMANDO"): **no es un bloqueo**, es el switch de pistola. En `CALLING`
+  se puede vender; el corte de energía al armario limpia el latch de la placa y un pump sin
+  eventos nuevos se resincroniza reiniciando el **bridge** (no el Fusion)
+  → `docs/SOP_DESTRABAR_SURTIDOR_CALLING.md`
 - **Versión**: el string de `/health` debe espejar el tag del proyecto, no es un contador
   propio (quedó congelado en `0.19.5` durante ~4 meses). Hoy: `0.39.4`
 - Test: `./mvnw test` (71 tests)
@@ -400,18 +405,27 @@ Ready for production integration with POS frontend.
 - Test: `npm run test && npm run check` (77 vitest tests, 0 TS errors)
 
 ### Comercial (propuesta y precios)
-- Estructura **v4.1**: 4 rubros — instalación **$1.200** · sistema **$7.500** ·
+- Estructura **v4.2**: 4 rubros — instalación **$1.200** · sistema **$7.500** ·
   soporte **$175/mes** · actualización mayor **20% ($1.500)**, opcional. Detalle
   en `comercial/ANALISIS_PRECIOS.md` (§5 explica cómo se fijó cada rubro).
+- **Financiación: 20% de inicial + 15% nominal anual** a 24/36/48 meses (v4.2,
+  2026-10-28). Es la tasa a la que prestan los bancos: el financiamiento **empata**
+  con el costo del capital, no deja margen; la utilidad está en licencia y soporte.
+  Cuotas: $466 / $383 / $342. Ver ANALISIS §7.5 (escenarios 12/15/18%).
 - Regla: **cada cosa que se cobra tiene su línea** y ningún rubro subsidia a otro.
 - **Invariante de la tabla de pagos:** `costo5a(financiado) − costo5a(contado) = interés`.
-  A 5 años el contado siempre es el más barato ($19.200 vs $19.979/$20.374/$20.784).
+  A 5 años el contado siempre es el más barato ($19.200 vs $20.184/$20.688/$21.216).
 - `comercial/cotizador.html` es **parametrizable** (autónomo, sin servidor); sus
   `DEFAULTS` deben coincidir con la lista vigente. Si se cambia un precio oficial:
-  actualizar ANALISIS §4.1/§4.2/§5/§7, `brochure.html` p.10, `DEFAULTS` del
+  actualizar ANALISIS §4.1/§4.2/§5/§7, `brochure.html` p.10, `brochure-resumido.html`,
+  `hoja-reunion.html`, `DEFAULTS` del
   cotizador, `README.md` y regenerar los PDF.
 - **Impresión:** brochure, hoja y guiones en **tono claro** (sin fondos negros a
   página completa). No volver a introducirlos.
+- **`brochure-resumido.html/.pdf`** (4 págs, 2 hojas doble cara) es la pieza de
+  **venta en ruta**: habla del sistema (pista, cobro, fiscal, panel, precio),
+  no de la historia de GRISBI. Si se agrega contenido, recortar antes de que
+  salga una 5.ª página.
 - Regenerar: `cd comercial && weasyprint brochure.html brochure.pdf` (12 pág) ·
   `weasyprint hoja-reunion.html hoja-reunion.pdf` (1 pág) · `python3 build-guion.py`
   (guión PDF) · `weasyprint guion-bolsillo.html guion-bolsillo.pdf` (1 pág).
