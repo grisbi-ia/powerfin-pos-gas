@@ -1,5 +1,89 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 💥 FusionBridge muerto por fuga SSE (OOM) — ventas sin autorizar — 2026-11-21 — RESUELTO (v0.40.10)
+
+Aplicado en producción el **2026-11-21 18:41** (`powerfin-gas deploy-fusion`).
+Detalle técnico: `docs/FUSION_BRIDGE.md` → *«SSE — ciclo de vida de las suscripciones»*.
+
+**Síntoma**: desde ~17:40 no se autorizaba ningún despacho. El POS mostraba errores de
+comunicación al preseleccionar y los despachadores cancelaban. **17 despachos cancelados
+entre 17:40 y 17:46** ($0 cobrados). Inmediatamente después, la pista siguió vendiendo con
+el sistema ya recuperado.
+
+**Qué pasó realmente**:
+
+- El `fusion-bridge` **se quedó sin heap** (`OutOfMemoryError: Java heap space`, 17:47:24) y
+  quedó **vivo con el event loop muerto**: seguía aceptando TCP en `:8090` pero nunca
+  respondía. `systemctl` lo reportaba `active` y **`Restart=always` no actuó** porque el
+  proceso nunca terminó.
+- `curl :8090/health` desde el servidor **no respondía** (timeout); desde Tailscale el puerto
+  abría la conexión. El backend (`:8080`) **sí estaba sano** — escucha solo en `127.0.0.1`,
+  así que probarlo por Tailscale da `connection refused` y **no** significa que esté caído.
+
+**Causa raíz (fuga de memoria, no un pico de carga)**:
+
+- `SseEventResource.stream()` suscribía a cada cliente SSE al `BroadcastProcessor` del
+  `StationEventBus` y **nunca cancelaba la suscripción cuando el cliente se desconectaba**.
+- Cada suscripción muerta retenía su `SseEventSink` → `RoutingContext` +
+  `Http1xServerConnection` + headers (~30 KB por conexión).
+- El `EventSource` del POS (`pos/src/lib/api/bridge.ts`) reintenta cada ~3 s mientras no hay
+  red, y cada recarga/reapertura del POS abre una conexión nueva → **~1.000 conexiones
+  fugadas por día**.
+- Con 36 días de uptime: **35.516** contextos HTTP retenidos y heap al **100 %**
+  (261.085 K / 262.144 K). Además cada `broadcast` recorría todas las suscripciones muertas.
+
+**Evidencia recolectada antes de reiniciar** (para repetir el diagnóstico sin heap dump):
+
+```bash
+curl -m 5 http://127.0.0.1:8090/health            # no responde → colgado
+J=/usr/lib/jvm/java-21-openjdk-amd64/bin
+$J/jcmd <pid> GC.heap_info                        # used ≈ total → 100 %
+$J/jcmd <pid> GC.class_histogram | head -25       # QuarkusResteasyReactiveRequestContext ×35.516
+ss -tn | grep ':8090' | head                      # CLOSE-WAIT con Recv-Q de 400 KB–1,2 MB
+journalctl -u fusion-bridge | grep -B2 OutOfMemory
+```
+
+**Fix desplegado**:
+
+- `fusion-bridge/.../sse/SseEventResource.java`: registro `Map<SseEventSink, Client>` con la
+  suscripción de cada cliente; se **cancela** al cerrarse el sink, al fallar un `send`, o al
+  registrarse uno nuevo sobre el mismo sink. Barrido + heartbeat `PING` cada 30 s que purga
+  los sinks muertos (RESTEasy reporta la desconexión de forma asíncrona).
+- El evento `PING` es ignorado por el POS: `bridge.ts` solo escucha eventos con nombre
+  (`addEventListener`), no usa `onmessage`.
+- 71/71 tests del bridge pasando; JAR verificado por md5 en producción.
+
+**Endurecimiento operativo en el servidor** (no vive en el JAR, ver `scripts/systemd/`):
+
+- `fusion-bridge-watchdog.{service,timer}` + `scripts/fusion-bridge-watchdog.sh`: cada 60 s
+  consulta `/health`; **2 fallos consecutivos → `systemctl restart fusion-bridge`**.
+- `MemoryMax=1200M` + `StartLimitIntervalSec=0` en el unit: si vuelve a fugar, el kernel
+  mata el JVM y systemd lo reinicia en 10 s (antes quedaba zombi indefinidamente).
+
+**Estado post-deploy (2026-11-21 19:19)**: servicio reiniciado 18:41, `fusionConnected:true`,
+heap 160 MB / 1200 MB, sin errores del fix, ventas y tickets normales. Los `WARN
+RES_GENERIC_ERROR … SSF_TRANS_ERR_CLSTOP_NOT_STOPPED` del log son **ruido preexistente**
+(el Wayne rechaza `CLEAR_STOP` cuando no hay stop activo), no tienen relación con el incidente.
+
+**Pendientes que dejó el incidente**:
+
+- [ ] **Alerta externa de salud**: hoy nadie se enteró hasta que los despachadores se
+      quejaron. Falta un chequeo fuera del servidor (Cloudflare/cron externo) que avise
+      cuando `/health` del bridge no responda en 5 s. El watchdog reinicia, pero **no notifica**.
+- [ ] **`/health` reporta `version: 0.39.4`** (literal en `BridgeHealthResource.java:36`)
+      mientras el proyecto va en `v0.40.10`. Debe derivarse de la versión del build
+      (`quarkus.application.version` fijado por el tag en CI) en vez de hardcodearse.
+- [ ] **Ruido `CLSTOP_NOT_STOPPED`**: el bridge manda `REQ_PUMP_CLEAR_STOP` de más y el
+      Wayne responde error. Inofensivo, pero ensucia el log y tapa errores reales.
+      Revisar qué camino dispara el `CLEAR_STOP` sin `STOP` previo.
+- [ ] **Conexiones SSE por cliente**: considerar exponer `activeStreams` en `/health` para
+      detectar acumulación antes de que llene el heap (hoy solo se ve en `jcmd`).
+- [ ] **`~/.ssh/id_rsa` de la máquina de desarrollo está corrupto** (96 bytes, contiene una
+      línea `ssh-ed25519` pegada). El acceso a producción solo funciona por contraseña; el
+      script de deploy usa `scp`/`ssh` con clave y por eso falla desde dev.
+
+---
+
 ## 🔧 Surtidores 5 y 6 en `CALLING` ("LLAMANDO") — 2026-10-30 — RESUELTO
 
 **Procedimiento documentado: `docs/SOP_DESTRABAR_SURTIDOR_CALLING.md`**

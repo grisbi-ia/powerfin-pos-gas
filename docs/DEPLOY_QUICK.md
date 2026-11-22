@@ -111,6 +111,28 @@ mkdir -p /home/app/powerfin-deploy/{frontend,admin,backend,fusion}
 
 ---
 
+## Watchdog del FusionBridge (solo la primera vez en un servidor)
+
+`Restart=always` no reinicia un JVM colgado (el proceso no muere). El servidor de producción
+ya tiene instalado el watchdog de salud; si se reinstala el servidor o se agrega otro:
+
+```bash
+# desde el repo, en el servidor
+sudo install -m 755 scripts/fusion-bridge-watchdog.sh /opt/powerfin/bin/
+sudo cp scripts/systemd/fusion-bridge-watchdog.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now fusion-bridge-watchdog.timer
+
+# y en /etc/systemd/system/fusion-bridge.service:
+#   [Unit]    StartLimitIntervalSec=0
+#   [Service] MemoryMax=1200M
+sudo systemctl daemon-reload
+```
+
+Referencia: `docs/FUSION_BRIDGE.md` → *«Operación: watchdog y techo de memoria»*.
+
+---
+
 ## Rollback rápido
 
 Si algo sale mal y necesitás revertir:

@@ -757,6 +757,91 @@ GET  /health                      → health check completo
 
 ---
 
+## SSE — ciclo de vida de las suscripciones (`SseEventResource`)
+
+`GET /api/events` (`text/event-stream`) es el canal por el que el POS recibe los eventos de
+surtidor. Cada navegador crea un `EventSource` a esa ruta.
+
+### La regla que no se puede romper
+
+**Toda suscripción al `StationEventBus` debe cancelarse cuando el cliente se va.**
+Una suscripción viva retiene su `SseEventSink` y, con él, todo el contexto RESTEasy de la
+petición (`RoutingContext`, `Http1xServerConnection`, headers): ~30 KB por conexión.
+El `EventSource` del navegador reintenta cada ~3 s mientras no hay red y vuelve a abrir
+una conexión en cada recarga del POS → si no se cancelan, la fuga es de ~1.000 objetos/día.
+Y cada `broadcast` recorre además todas las suscripciones muertas.
+
+Implementación vigente (`sse/SseEventResource.java`):
+
+```java
+/** A live SSE client: the sink plus the bus subscription it opened. */
+private record Client(Sse sse, Cancellable subscription) {}
+private final Map<SseEventSink, Client> clients = new ConcurrentHashMap<>();
+```
+
+- Al abrir el stream se guarda `clients.put(sink, new Client(sse, subscription))`.
+- `unregister(sink)` saca el cliente del mapa y **cancela** su `Cancellable`. Se llama al
+  cerrarse el sink, al fallar un `send` (`CompletionStage.exceptionally`) y al recibir
+  un error del bus.
+- `@Scheduled(every = "30s") sweepAndHeartbeat()`: descarta los sinks que el contenedor
+  ya marcó cerrados y envía un evento `PING` (`{}`) al resto, para que un desconectado
+  falle rápido. RESTEasy reporta la desconexión de forma **asíncrona**, así que sin este
+  barrido el mapa seguiría creciendo con clientes cuyo `send` falló en silencio.
+- El `PING` no lo procesa el POS: `pos/src/lib/api/bridge.ts` registra listeners por
+  nombre con `addEventListener` y **no** usa `onmessage`, así que un evento desconocido
+  se ignora. Si algún día se usa `onmessage`, hay que filtrar el `PING` explícitamente.
+- `activeStreams()` devuelve el número de clientes vivos (candidato a exponerse en `/health`).
+
+### Incidente que originó la regla (2026-11-21)
+
+El bridge dejó de autorizar ventas durante ~25 min. Murió por `OutOfMemoryError` y quedó
+**vivo con el event loop muerto**: aceptaba TCP y nunca respondía. `Restart=always` no
+actuó porque el proceso no terminó. Evidencia: **35.516** `QuarkusResteasyReactiveRequestContext`
+retenidos, heap al 100 % (261.085 K / 262.144 K), cientos de sockets en `CLOSE-WAIT` con
+`Recv-Q` de cientos de KB. Detalle completo en `NEXT_SESSION.md` (entrada del 2026-11-21).
+
+### Diagnóstico rápido de un bridge colgado
+
+```bash
+curl -m 5 http://127.0.0.1:8090/health   # si no responde en 5 s, está colgado
+J=/usr/lib/jvm/java-21-openjdk-amd64/bin
+$J/jcmd <pid> GC.heap_info              # used ≈ total ⇒ heap lleno
+$J/jcmd <pid> GC.class_histogram        # qué se está acumulando
+ss -tn | grep ':8090' | head            # CLOSE-WAIT con Recv-Q grande
+```
+
+Ojo: `/health` del **backend** (`:8080`) escucha solo en `127.0.0.1`, así que probarlo desde
+fuera por Tailscale da `connection refused` aunque el backend esté perfecto. Siempre se
+consulta desde el servidor.
+
+### Operación: watchdog y techo de memoria
+
+`Restart=always` **no cubre** un JVM colgado (el proceso no termina). Hacen falta dos capas,
+ambas en el servidor (no viajan en el JAR):
+
+1. **Watchdog de salud** — `scripts/systemd/fusion-bridge-watchdog.{service,timer}` +
+   `scripts/fusion-bridge-watchdog.sh`: cada 60 s hace `curl -m 10 /health`; **2 fallos
+   consecutivos** reinician el servicio. Instalación:
+
+   ```bash
+   sudo install -m 755 scripts/fusion-bridge-watchdog.sh /opt/powerfin/bin/
+   sudo cp scripts/systemd/fusion-bridge-watchdog.* /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now fusion-bridge-watchdog.timer
+   ```
+
+2. **Techo de memoria en el cgroup** — en `/etc/systemd/system/fusion-bridge.service`:
+
+   ```ini
+   [Unit]
+   StartLimitIntervalSec=0   # nunca dejar de reintentar
+   [Service]
+   MemoryMax=1200M           # el kernel mata y systemd reinicia (en vez de quedar zombi)
+   ```
+
+El watchdog **reinicia pero no notifica**: la alerta externa sigue pendiente.
+
+---
+
 ## PendingSalesQueue.java
 
 ```java

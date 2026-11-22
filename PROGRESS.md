@@ -1,6 +1,33 @@
 # PROGRESS.md — Powerfin POS · Historial cronológico de cambios
 
-> Última actualización: **2026-10-26** · Rama: `main` · HEAD: `v0.40.9`
+> Última actualización: **2026-11-21** · Rama: `main` · HEAD: `v0.40.10`
+
+---
+
+## v0.40.10 (2026-11-21) — Fix: fuga de suscripciones SSE en FusionBridge (OOM)
+
+- **Incidente en producción**: desde ~17:40 del 2026-11-21 el POS no autorizaba despachos.
+  El `fusion-bridge` murió con `OutOfMemoryError: Java heap space` (17:47:24) y quedó **vivo
+  con el event loop muerto**: aceptaba TCP en `:8090` y nunca respondía, así que `systemctl`
+  lo veía `active` y `Restart=always` no lo reinició. **17 despachos cancelados** 17:40–17:46.
+- **Causa raíz**: `SseEventResource.stream()` suscribía cada cliente SSE al
+  `BroadcastProcessor` y **nunca cancelaba la suscripción al desconectarse**. Cada
+  suscripción muerta retenía su `SseEventSink` → `RoutingContext` + `Http1xServerConnection`
+  (~30 KB). El `EventSource` del POS reintenta cada ~3 s y cada recarga abre una conexión
+  nueva → ~1.000 fugas/día; a los 36 días de uptime: **35.516 contextos HTTP** retenidos y
+  heap al 100 % (261.085 K / 262.144 K).
+- **Fix**: registro `Map<SseEventSink, Client>` con la suscripción de cada cliente y
+  cancelación al cerrar el sink, al fallar un `send` o al re-registrarse el mismo sink;
+  barrido + heartbeat `PING` cada 30 s que purga los muertos. El `PING` lo ignora el POS
+  (usa `addEventListener` por nombre, no `onmessage`). 71/71 tests del bridge OK.
+- **Endurecimiento operativo** (config del servidor, no del JAR): watchdog cada 60 s que
+  reinicia el bridge si `/health` falla dos veces seguidas (`scripts/fusion-bridge-watchdog.sh`
+  + `scripts/systemd/`), y `MemoryMax=1200M` + `StartLimitIntervalSec=0` en el unit para que
+  un JVM que vuelva a fugar sea matado y reiniciado por systemd en vez de quedar zombi.
+- **Desplegado**: 2026-11-21 18:41 (`powerfin-gas deploy-fusion`), JAR verificado por md5.
+  Post-deploy: `fusionConnected:true`, heap 160 MB / 1200 MB, ventas y tickets normales.
+- **Documentación**: `NEXT_SESSION.md`, `PROGRESS.md`, `AGENTS.md`, `docs/ROADMAP.md`,
+  `docs/FUSION_BRIDGE.md` (sección de ciclo de vida SSE y operación).
 
 ---
 

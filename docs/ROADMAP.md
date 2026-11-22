@@ -884,3 +884,4 @@ producto y por hora/día/mes, respetando el costo de compra vigente en cada fech
 | Post-17      | `v0.40.7` | KPI de utilidad (día/mes/año) en el Dashboard |
 | Post-17      | `v0.40.8` | Fix: utilidad congelada entre vistas + limpieza de charts |
 | Post-17      | `v0.40.9` | Deploy de Admin v0.40.8 y documentación del estado en producción |
+| Post-17      | `v0.40.10` | Fix: fuga de suscripciones SSE en FusionBridge (OOM) + watchdog de salud y `MemoryMax` |

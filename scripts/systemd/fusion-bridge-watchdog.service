@@ -1,0 +1,6 @@
+[Unit]
+Description=FusionBridge health watchdog (restarts hung JVM)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/powerfin/bin/fusion-bridge-watchdog.sh

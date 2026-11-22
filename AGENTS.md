@@ -341,6 +341,13 @@ Ready for production integration with POS frontend.
       Chart.js al cambiar de período).
 - [x] v0.40.9: **Admin v0.40.8 desplegado en producción** (2026-10-26); dashboard en
       revisión con el gerente/directivo. Solo documentación y estado de operación.
+- [x] v0.40.10: **fix de la fuga SSE que tumbó el bridge** (2026-11-21). `SseEventResource`
+      suscribía cada cliente al `BroadcastProcessor` sin cancelar nunca → **35.516** contextos
+      HTTP retenidos, heap al 100 %, `OutOfMemoryError` y JVM vivo con el event loop muerto
+      (por eso `Restart=always` no actuó y el POS dejó de autorizar ~25 min). Ahora hay registro
+      de clientes vivos con cancelación al desconectarse + heartbeat `PING` cada 30 s. Se agregó
+      además **watchdog de salud** cada 60 s (`scripts/fusion-bridge-watchdog.sh` +
+      `scripts/systemd/`) y `MemoryMax=1200M` en el unit. Desplegado 2026-11-21 18:41.
 
 **Próximas tareas (fuente viva: NEXT_SESSION.md).**
 - [x] **2026-09-13**: `scripts/limpiar_ids_invalidos.py --apply` ejecutado → **198 clientes**
@@ -393,8 +400,20 @@ Ready for production integration with POS frontend.
   se puede vender; el corte de energía al armario limpia el latch de la placa y un pump sin
   eventos nuevos se resincroniza reiniciando el **bridge** (no el Fusion)
   → `docs/SOP_DESTRABAR_SURTIDOR_CALLING.md`
+- **SSE (`/api/events`): toda suscripción al `StationEventBus` debe cancelarse** cuando el
+  cliente se va. Una suscripción viva retiene el `RoutingContext` completo (~30 KB) y el
+  `EventSource` del POS reconecta cada ~3 s → fuga de ~1.000 objetos/día que termina en
+  `OutOfMemoryError` (pasó el 2026-11-21). Patrón vigente en `sse/SseEventResource.java`:
+  `Map<SseEventSink, Client>` + `unregister(sink)` al cerrar/fallar + barrido con heartbeat
+  → `docs/FUSION_BRIDGE.md`
+- **`Restart=always` NO cubre un JVM colgado** (el proceso no termina). Un bridge que acepta
+  TCP y no responde a `/health` en 5 s se detecta con `curl -m 5 :8090/health` desde el
+  servidor; la recuperación automática depende del watchdog + `MemoryMax` del cgroup, que
+  **viven en el servidor y no viajan en el JAR**
 - **Versión**: el string de `/health` debe espejar el tag del proyecto, no es un contador
-  propio (quedó congelado en `0.19.5` durante ~4 meses). Hoy: `0.39.4`
+  propio (quedó congelado en `0.19.5` durante ~4 meses). Hoy el literal dice `0.39.4`
+  (`BridgeHealthResource.java:36`) y el proyecto va en `v0.40.10`: está desfasado y hay que
+  derivarlo de la versión del build, no hardcodearlo (pendiente en `NEXT_SESSION.md`)
 - Test: `./mvnw test` (71 tests)
 
 ### Powerfin POS (SvelteKit)
