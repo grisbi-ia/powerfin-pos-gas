@@ -105,25 +105,34 @@ Respuesta: 00031|5|2||ECHO||192.168.1.100:PUERTO||^
 
 ## Suscripciones obligatorias al iniciar
 
-```java
-// El FusionTcpClient debe enviar estas suscripciones al conectar:
-private static final String[] SUSCRIPCIONES_OBLIGATORIAS = {
-    "EVT_PUMP_STATUS_CHANGE_ID_000",   // cambios de estado todos los surtidores
-    "EVT_PUMP_NEW_TRANSACTION",         // nueva transacción completada
-    "EVT_NEW_CONFIG_APPLIED",           // cambio de configuración
-    "EVT_PAYMENT_SALE_CLEARED",         // venta marcada como pagada
-    "EVT_PAYMENT_ATTRIBUTES_CHANGE",    // cambio de atributos de pago
-    "EVT_PAYMENT_TRANSACTION_LOCK",     // venta bloqueada por otro módulo
-    "EVT_NEW_PRICE_CHANGE_APPLIED"      // cambio de precios aplicado
-};
+> ⚠️ **Usar `ALL`, no suscripciones individuales.** Verificado en campo: con suscripciones por
+> evento el Fusion **no emite** de forma confiable (el preset se ejecuta, pero el cliente no ve
+> ningún `EVT_*`). Con `SUBSCRIBE|ALL` llegan todos los eventos, incluso los originados por otras
+> conexiones. Validado en `Rel-5.19.1` y `Rel-5.21.1`; es lo que hace `FusionTcpClient.java:41`.
+> Efecto secundario esperado: con `ALL` también se ve el tráfico interno de los módulos del propio
+> Fusion (`REQ_FCRT_DEVICES_STATUS`, `REQ_GET_POS_CONNECTIONS`, `REQ_GET_ADDINS_WEB_STATUS`).
 
-// Suscripciones opcionales
-private static final String[] SUSCRIPCIONES_OPCIONALES = {
-    "EVT_PUMP_DELIVERY_PROGRESS_ID_000", // progreso de despacho en tiempo real
-    "EVT_PUMP_TOTALIZER_UPDATE_ID_000",  // actualización de totalizadores
-    "EVT_PRICES_APPROVAL_STATUS_CHANGE"  // cambio de estado de aprobación de precios
+```java
+// El FusionTcpClient debe enviar esta suscripción al conectar (formato: 2||SUBSCRIBE|ALL||||^)
+private static final String[] MANDATORY_SUBSCRIPTIONS = {
+    "ALL"   // las suscripciones individuales NO emiten de forma confiable en estos firmwares
 };
 ```
+
+Eventos que interesan al POS (quedan cubiertos por `ALL`):
+
+| Evento | Uso |
+|---|---|
+| `EVT_PUMP_STATUS_CHANGE_ID_*` | cambios de estado de los surtidores |
+| `EVT_PUMP_NEW_TRANSACTION` | venta completada (trae `SA`, `VO`, `AM`, `PU`, `PAY_IN`) |
+| `EVT_PUMP_DELIVERY_PROGRESS_ID_*` | progreso de despacho en tiempo real |
+| `EVT_PUMP_TOTALIZER_UPDATE_ID_*` | totalizadores |
+| `EVT_NEW_CONFIG_APPLIED` · `EVT_NEW_PRICE_CHANGE_APPLIED` | cambios de configuración / precio |
+| `EVT_PAYMENT_SALE_CLEARED` · `EVT_PAYMENT_ATTRIBUTES_CHANGE` · `EVT_PAYMENT_TRANSACTION_LOCK` | handshake de pago |
+
+Eventos opcionales (también cubiertos por `ALL`):
+`EVT_PUMP_DELIVERY_PROGRESS_ID_000` · `EVT_PUMP_TOTALIZER_UPDATE_ID_000` ·
+`EVT_PRICES_APPROVAL_STATUS_CHANGE`.
 
 ---
 
@@ -316,6 +325,12 @@ POST|REQ_PUMP_CLEAR_PRESET_ID_001||||^
 ```
 
 Solo funciona si el surtidor está en `ST=IDLE + SU=PRESET`.
+
+**Efecto adicional observado (2026-11-25, `Rel-5.21.1`)**: además de cancelar el preset, **limpia
+el `AM` presentado**. Un surtidor recién conectado puede traer transacciones heredadas de la
+memoria de su placa (prueba de banco/fábrica) que el Fusion presenta como pendientes: se ven como
+`ST=IDLE` con `AM≠0` y `PR=0`. Un `REQ_PUMP_CLEAR_PRESET` las deja en `AM=0.00000`. Sirve como
+limpieza sin necesidad del `SA` de `REQ_PAYMENT_PUMP_TEST`.
 
 ---
 

@@ -1,0 +1,97 @@
+# NEOGUAYAS NARANJAL — red y accesos
+
+> ⚠️ **Dirección cambiada el 2026-11-26.** El Synergy pasó de `192.168.10.20` a **`192.168.0.20`**
+> (IP fija). Toda la documentación fue actualizada. El histórico queda más abajo.
+
+## Red actual del Synergy (medida 2026-11-26)
+
+> ✅ **Confirmado por el usuario: `192.168.0.0/24` es la LAN DEFINITIVA de la sucursal.** La red
+> Cudy `192.168.10.0/24` fue **solo temporal** hasta reconfigurar la IP del Synergy.
+> La IP `192.168.0.20` está **reservada en el DHCP**.
+
+```
+RED DEFINITIVA 192.168.0.0/24
+
+Gateway / router   192.168.0.1    MAC e4:c3:2a:23:7f:db
+WiFi                SSID "NeoGuayas"
+Wayne Synergy      192.168.0.20   :3011   MAC 68:1d:ef:4f:ea:cc   (RESERVADA en DHCP)
+Laptop de trabajo  192.168.0.138  (DHCP)
+```
+
+**Verificado 2026-11-26**: `ping` 3/3 (~1.6–3.3 ms), `ARP` con la **misma MAC** del equipo
+(`68:1d:ef:4f:ea:cc`), protocolo Fusion respondiendo en `:3011` y configuración intacta
+(`ATO=300`, 3 grados con precios reales, 6 pumps, 3 tanques).
+La IP anterior `192.168.10.20` **ya no responde** (correcto).
+
+### Contexto: la red de oficina es ahora la red de la sucursal
+
+Esta red es **la misma del inicio del proyecto** (gateway `e4:c3:2a:23:7f:db`, `SERVCABOYANO` en
+`.47`, impresora EPSON en `.112`, cámaras en `.106/.110/.130`) y **es la definitiva** para la
+operación: el Synergy ya quedó direccionado acá con IP fija reservada.
+
+Barrido del `/24` el 2026-11-26: **17 equipos vivos**, entre ellos el Synergy en `.20`.
+
+⚠️ **Implicación de diseño**: el servidor del POS **debe** instalarse en esta misma subred
+(`192.168.0.0/24`), igual que en PAUTE (servidor y Synergy comparten LAN).
+
+## Historial de direccionamiento
+
+| Fecha | Red | Synergy | Notas |
+|---|---|---|---|
+| 2026-11-24 → 2026-11-25 | `192.168.10.0/24` | `192.168.10.20` | red Cudy (`80:af:ca:d8:1a:4e`), SSID `Cudy-1A4E`; solo 3 equipos vivos — **temporal** |
+| **2026-11-26 →** | **`192.168.0.0/24`** | **`192.168.0.20`** | **DEFINITIVA** · IP reservada en DHCP · 17 equipos vivos |
+
+En su momento, en la red `192.168.10.0/24` se verificó que **no había ruta** hacia
+`192.168.1.0/24` (PAUTE) ni al revés: el router mandaba lo desconocido a internet.
+
+## Puertos del Synergy (medidos 2026-11-26 en `192.168.0.20`)
+
+| Puerto | Estado | Nota |
+|---|---|---|
+| **3011** | **abierto** | protocolo Fusion (el que importa) |
+| 80 / 443 | abierto | GUI web del Fusion |
+| 445 | **abierto** | SMB — cerrar cuando se pueda |
+| 135 / 139 / 3389 / 5900 / 1433 / 3050 / 9100 | filtrados | firewall de Windows |
+
+## Estado de los surtidores
+
+Sin dispensadores conectados (2026-11-26): pumps **5 y 6 en `ST=ERROR`** (su ramal `COM42` se
+sondea y nadie contesta) y pumps **1-4 en `CLOSED`** (ramales sin cablear, no se sondean).
+
+`ST=ERROR` con el cable desconectado es **esperado**, no una falla nueva. Cuando se reconecte el
+armario #3, vuelve a `IDLE` sin intervención.
+
+## Tailscale
+
+**No existe nodo de esta sucursal todavía.** Cuando se instale el servidor hay que crear el nodo
+(y decidir si anuncia subnet route para la LAN; en PAUTE **no** lo hace, y por eso su LAN no se
+alcanza por Tailscale).
+
+## Cómo conectarse hoy
+
+Desde la red `192.168.0.0/24`:
+
+```bash
+ping -c2 192.168.0.20
+echo -n "00012|5|2||ECHO||||^" | nc -v -w3 192.168.0.20 3011
+# GUI del Fusion: https://192.168.0.20
+
+# herramienta de la estación (solo lectura):
+python3 docs/estaciones/neoguayas-naranjal/preset_test.py --status
+```
+
+⚠️ **Una sola conexión TCP.** El protocolo Fusion admite **un** cliente persistente: si el
+FusionBridge está corriendo, las sondas manuales (`nc`, scripts de diagnóstico) **no** obtienen
+respuesta. No es una falla del equipo — bajar el bridge para diagnosticar.
+
+⚠️ **Sin suscripción no hay eventos.** Para ver cambios de estado hay que enviar
+`SUBSCRIBE|ALL` al conectar (`preset_test.py` ya lo hace).
+
+## IPs reservadas sugeridas
+
+| Equipo | Sugerida | Estado |
+|---|---|---|
+| Synergy | **`192.168.0.20`** | ✅ fija **y reservada en el DHCP** |
+| Servidor | `192.168.0.25` | reservar en el DHCP |
+| Impresora isla 1 | `<por definir>` | no conectada |
+| Impresora isla 2 | `<por definir>` | no conectada |

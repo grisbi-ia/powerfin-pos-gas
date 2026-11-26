@@ -196,10 +196,17 @@ Con muchos dispensadores, la clave es ser **metódico y secuencial**, nunca en p
 
 | Parámetro | Valor correcto | Significado |
 |-----------|---------------|-------------|
-| Authorization Timeout (ATO) | `180` | Segundos que la autorización está vigente |
+| Authorization Timeout (ATO) | `300` | Segundos que la autorización está vigente |
 | Retries | `4` | Reintentos de autorización antes de abortar |
 | Process zero sale | `0` / `NO` | No procesar ventas de $0.00 |
 | Service Mode | `Self Service` | El POS controla la autorización |
+
+> **Nota sobre el valor de ATO (2026-11-25)**: la tabla decía `180`, que fue el valor del primer
+> ajuste (may-2026). Las consolas **en producción** (PAUTE y NARANJAL) tienen **`300`**. Se usa
+> `300` como referencia. El código no depende del valor exacto: `dispatch_cleanup.py` usa umbrales
+> de 120 s (pump en `IDLE`), 900 s (preset sin volver a IDLE) y 1800 s (FULL), todos holgados
+> frente a 300 s. `ATO=0` significa **sin timeout**: la bomba queda armada para siempre, el
+> barrido de huérfanos nunca dispara y la pistola bloqueada produce 409 en el siguiente despacho.
 
 ---
 

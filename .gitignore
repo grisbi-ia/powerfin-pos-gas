@@ -69,3 +69,6 @@ pos/.svelte-kit/
 __pycache__/
 pos_backend/venv/
 localhost.har
+
+# ── Datos de estaciones (secretos — nunca versionar) ───
+docs/estaciones/*/CREDENCIALES.md

@@ -1,5 +1,133 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 Sucursal NEOGUAYAS NARANJAL — red, consola, topología y BD local validadas — 2026-11-25/26
+
+Sucursal nueva **en instalación**. **No se tocó el código del proyecto** (no corresponde versión
+nueva). Todo el detalle operativo vive en **`docs/estaciones/neoguayas-naranjal/`** — empezar por
+`FICHA.md` y `BITACORA.md`.
+
+**Hecho**
+
+- Consola Wayne Synergy detectada en **`192.168.0.20`** (IP fija cambiada el 2026-11-26; antes
+  `192.168.10.20`), en la **LAN definitiva `192.168.0.0/24`** (la Cudy `192.168.10.0/24` fue
+  temporal) y con `.20` **reservada en el DHCP**. Firmware
+  **`Rel-5.21.1`**. Configuración leída completa: **6 pumps / 10 pistolas / 3 grados /
+  3 tanques**, loops `COM40` (1-2), `COM41` (3-4), `COM42` (5-6).
+- Parametrización: **`ATO` 0 → 300**, precios reales (**SUPER 5.489** desde 2026-11-26; EXTRA-ECO 3.124 ·
+  DIESEL 3.063), `Retries=4` / `ZeroSale=NO`, y **sin límites de venta** (`MXAM=0`,
+  igual que PAUTE — confirma que `0` es *sin límite*).
+- **Armario físico #3 = pumps 5 y 6**: pasó de `ST=ERROR` (ramal `COM42` sin respuesta:
+  el puerto abría y escribía, el surtidor no contestaba) a **`ST=IDLE`**. Las 4 pistolas
+  aceptaron preset de prueba (`ST=AUTHORIZED` → vuelta limpia a `IDLE`), sin necesidad de
+  Método B. Tras desconectar y reconectar los armarios el 2026-11-26 **volvieron a `IDLE` solos**.
+- Las transacciones heredadas de la placa (`AM=1.00` y `25.00`) se limpiaron a `0.00`, pero
+  **reaparecieron al reconectar** como `10.02` y `27.52` → el Fusion relee los montos almacenados
+  en la placa del surtidor en cada conexión. El usuario confirmó que son **ventas del sistema
+  anterior**: no se limpian, se marcarán cuando empiecen las ventas de prueba u oficiales.
+- **Los 3 ramales y los 3 armarios validados el 2026-11-26**: `COM40` = pumps 1-2 (**diésel**,
+  `HN=1`) · `COM41` = pumps 3-4 (**gasolina** SUPER+EXTRA-ECO, `HN=2`) · `COM42` = pumps 5-6
+  (EXTRA-ECO+DIESEL, `HN=2`). Los tres reconocidos en `IDLE` sin intervención.
+  → Estructura: **3 armarios · 6 pumps · 10 pistolas** (2+4+4), que cuadra con la config del Fusion
+  → en BD serán **3 `dispensers`** y **10 `hoses`**.
+- Al **desconectar** un armario sus pumps pasan a `CLOSED` (deja de sondearse el ramal) y
+  **conservan el último `AM`**.
+
+**Aprendizajes que ya están en la documentación del proyecto**
+
+- `docs/FUSION_PROTOCOL.md` → **`SUBSCRIBE|ALL` es obligatorio**: con suscripciones individuales
+  el Fusion no emite eventos de forma confiable (el preset se ejecuta pero el cliente no ve nada).
+- `docs/FUSION_PROTOCOL.md` → `REQ_PUMP_CLEAR_PRESET` **limpia el `AM` presentado** (sirve para
+  transacciones heredadas sin conocer el `SA`).
+- `docs/CONFIGURACION_WAYNE.md` → el **`ATO` de producción es `300`**, no `180`.
+
+**Pendiente próxima jornada**
+
+- [x] ~~Mapear `HO → GR` levantando cada pistola~~ → **hecho 2026-11-26: 10/10 pistolas verificadas
+  contra el display del surtidor, sin cruces** en los tres armarios.
+- [x] ~~Definir lados A/B~~ → **A = izquierda, B = derecha** (visto desde la isla), confirmado en los 3.
+- [ ] Cablear los ramales `COM40` (pumps 1-2 DIESEL) y `COM41` (pumps 3-4 SUPER + EXTRA-ECO).
+- [ ] Servidor de la estación + BD propia (`powerfin_gas_naranjal` ya existe en local) + bridge con
+  `FUSION_IP=192.168.0.20` + POS/Admin.
+- [ ] Impresoras de isla: no están en la red → `dispensers.printer_ip` sigue `NULL`.
+- [ ] Definir establecimiento y punto de emisión SRI de Naranjal (`emission_points` hoy es placeholder).
+- [ ] Decidir el código del grado 2 (`ECO_PAIS` vs `EXTRA-ECO`): viaja a la factura del SRI.
+- [ ] Formas de pago de la estación (hoy 3 genéricas; PAUTE tiene 8 con códigos de caja del ERP).
+
+**BD local de pruebas** (`localhost:5433`, PostgreSQL 13)
+
+- Base **`powerfin_gas_naranjal`** creada con las 13 migraciones al día y sembrada con la topología
+  real: 3 `dispensers`, 10 `hoses`, precios vigentes, `dispatch_types` y `system_config`.
+- Script reproducible: **`pos_backend/seed_naranjal.py`** (idempotente).
+- Auditoría contra PAUTE (solo lectura): **misma revisión Alembic `a1b2c3d4e5f6` y esquema idéntico
+  de 30 tablas**; `dispatch_types`, `roles`, `products`, `grades` y `price_lists` coinciden.
+- Key49 y los tres loops SRI quedan **en `false`** a propósito (no debe emitir comprobantes).
+
+**Prueba de campo con el Synergy real (2026-11-26)**
+
+- Se descartó el simulador: el bridge se conectó al **Fusion real** (`192.168.0.20:3011`).
+- **3 despachos completados y cobrados** (uno de $5.00 y dos de $1.00), cantidades y precios correctos
+  (`0.326 gal × 3.063 = 1.00`, `1.601 gal × 3.124 = 5.00`).
+- El **4to despacho quedó atascado**: el combustible salió pero **nunca llegó `NEW_TRANSACTION`** y la
+  bomba quedó en `FUELLING` (ver bug 1).
+- Se registró un **depósito de caja de $200**, que dejó el saldo del turno en **−198** y destapó el bug 2.
+
+## 🐛 Bugs detectados en la prueba de Naranjal — corregir en casa
+
+Ninguno es exclusivo de Naranjal: son bugs **preexistentes** que PAUTE no toca habitualmente porque
+requieren casos de borde (saldo negativo, turno abierto, bomba que no cierra la transacción).
+
+### Bug 1 — La bomba queda en `FUELLING` y el despacho nunca se completa
+
+**Síntoma**: sale combustible, el dashboard sigue en "Despachando", el despacho queda
+`AUTHORIZED` con `$0.00`.
+
+**Evidencia** (bridge log, 2026-11-26 12:43): preset → `AUTHORIZED` → `STARTING` → `FUELLING`, y
+después **ningún `NEW_TRANSACTION`**. La bomba siguió en `FUELLING` indefinidamente.
+
+**Causa**: el Fusion sólo emite la transacción cuando la bomba la cierra (normalmente al **colgar la
+pistola**). Si se pulsa STOP o se deja la pistola fuera del colgadero, la transacción queda abierta.
+
+**Agravante nuestro**: `dispatch_cleanup.py` sólo limpia huérfanos cuando la bomba ya volvió a
+`IDLE` (`ORPHAN_AGE_IDLE=120`). Con la bomba en `FUELLING` **el barrido nunca dispara** → el despacho
+queda `AUTHORIZED` para siempre y la pistola bloqueada (409 en el siguiente despacho).
+
+**Posible arreglo**: detectar `FUELLING` sostenido sin `NEW_TRANSACTION` (p. ej. > 5 min) y
+(a) intentar `REQ_PAYMENT_CLEAR_SALE`/`REQ_PUMP_CLOSE`, o (b) marcar el despacho para revisión
+manual en el Admin en vez de dejarlo colgado. **Nada silencioso**: si no se puede cerrar, avisar.
+
+### Bug 2 — "Resumen de Turno" queda en blanco cuando el saldo es negativo
+
+**Evidencia**: `GET /api/pos/shifts/1/cash-summary` → HTTP 200 pero
+`"current_balance": "-198.0"` **como string**, mientras el resto son números.
+
+**Causa raíz**: `DecimalFixMiddleware` (`pos_backend/app/main.py:34`) usa
+`re.compile(r'"(?:0|[1-9]\d*)(?:\.\d+)"')`, cuya regex **no admite el signo menos**. Un Decimal
+negativo serializa como `"-198.0"` y no se convierte → el frontend hace
+`summary.current_balance.toFixed(2)` sobre un string → `TypeError` → Svelte deja la pantalla vacía.
+
+**Por qué no se ve en PAUTE**: el saldo del turno siempre da positivo. **Pero es latente**: cualquier
+**faltante** de arqueo produce negativos → misma pantalla en blanco.
+
+**Arreglo**: agregar `-?` a la regex (`r'"-?(?:0|[1-9]\d*)(?:\.\d+)"'`) y, por las dudas, hacer
+`Number(...)` defensivo en el `fmt()` de `cash/summary/+page.svelte`.
+
+### Bug 3 — Reimpresión del recibo de turno devuelve 500 si el turno está abierto
+
+**Evidencia**: `GET /api/pos/shifts/1/receipt-data` → 500.
+
+```
+pydantic ValidationError: closed_at — Input should be a valid datetime, input=None
+  app/api/shifts.py:338  →  CloseShiftResponse(...)
+```
+
+**Causa**: el schema `CloseShiftResponse` exige `closed_at: datetime`, pero un turno **abierto** lo
+tiene en `NULL`. El endpoint se usa desde `history/+page.svelte` (reimprimir recibo).
+
+**Arreglo**: `closed_at: datetime | None = None` en el schema (o devolver 409 con mensaje claro
+"el turno está abierto"). Con el turno cerrado funciona bien.
+
+---
+
 ## 💥 FusionBridge muerto por fuga SSE (OOM) — ventas sin autorizar — 2026-11-21 — RESUELTO (v0.40.10)
 
 Aplicado en producción el **2026-11-21 18:41** (`powerfin-gas deploy-fusion`).
