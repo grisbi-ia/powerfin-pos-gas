@@ -87,11 +87,49 @@ respuesta. No es una falla del equipo — bajar el bridge para diagnosticar.
 ⚠️ **Sin suscripción no hay eventos.** Para ver cambios de estado hay que enviar
 `SUBSCRIBE|ALL` al conectar (`preset_test.py` ya lo hace).
 
+## Firewall del servidor (`192.168.0.25`) — modelo vigente desde 2026-12-01
+
+**El perímetro es la LAN.** `ufw` decide *quién llega a nginx*; nginx decide el resto (ya tiene
+`allow 192.168.0.0/24; deny all;`). Una decisión por capa, sin listas que se desincronicen.
+
+| Puerto | Alcance | Para qué |
+|---|---|---|
+| `22` | como esté configurado hoy | SSH |
+| **`443`** | **`192.168.0.0/24`** | POS (vía nginx) |
+| **`8443`** | **`192.168.0.0/24`** | Admin (vía nginx) |
+| `5173` · `5174` · `8090` | solo IPs de soporte | dev server POS · dev server Admin · API del bridge (sin token) |
+
+Reglas de soporte vigentes (por IP): `.130` → 5173/8090 · `.143` → 5173/5174/8090 ·
+`.138` → 5173/5174/8090.
+
+**Por qué 443/8443 van por subred y no por IP**: el 2026-12-01 la laptop de desarrollo cambió de
+`.130` a **`.138`** (lease DHCP) y quedó fuera del firewall — el frontend “no entraba” aunque el
+servidor estaba perfecto. Las listas por IP se rompen con cada lease; los puertos de debug sí se
+quedan por IP porque no deberían estar abiertos a toda la sucursal.
+
+**Script reproducible e idempotente**: `scripts/ufw-naranjal.sh` (en el servidor,
+`/opt/powerfin/bin/ufw-naranjal.sh`).
+
+```bash
+sudo /opt/powerfin/bin/ufw-naranjal.sh --status    # ver reglas
+sudo /opt/powerfin/bin/ufw-naranjal.sh --dry-run   # qué haría
+sudo /opt/powerfin/bin/ufw-naranjal.sh             # aplicar (converge)
+```
+
+Converge además lo que quedó viejo: borra las reglas por IP en `443/8443` y las declaradas sin
+`proto tcp` (el script siempre declara `proto tcp`). Reinstalar el servidor = correr el script.
+
+⚠️ **La tailnet no pasa por `ufw`**: Tailscale inserta `ts-input` como regla 1 de `INPUT`, así que
+`100.x` alcanza los puertos. Quien corta es **nginx** (`deny all` fuera de `192.168.0.0/24`) →
+desde `100.100.51.22` todo responde **403**. Pendiente: ACLs del tailnet y definir si el
+túnel/dominio se permite.
+
 ## IPs reservadas sugeridas
 
 | Equipo | Sugerida | Estado |
 |---|---|---|
 | Synergy | **`192.168.0.20`** | ✅ fija **y reservada en el DHCP** |
 | Servidor | `192.168.0.25` | reservar en el DHCP |
+| Laptop de desarrollo | `192.168.0.130` (o `.138`) | ⚠️ **DHCP** — cambió sola el 2026-12-01 |
 | Impresora isla 1 | `<por definir>` | no conectada |
 | Impresora isla 2 | `<por definir>` | no conectada |

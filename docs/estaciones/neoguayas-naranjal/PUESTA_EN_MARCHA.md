@@ -60,18 +60,18 @@ Actualizar `[ ]` → `[x]` con fecha al completar.
 
 ## Fase 4 — Servidor
 
-- [ ] Debian 12, instalación directa (**sin Docker** — el bridge necesita TCP directo al Synergy)
-- [ ] IP fija sugerida `192.168.0.25` (reservar en el DHCP)
-- [ ] `powerfin-gas` CLI instalado
-- [ ] Java 21 (bridge) + Python 3.11 (backend) + PostgreSQL + nginx
+- [x] **Debian 13** (Trixie, kernel 6.12), instalación directa, **sin Docker** — *2026-11-30*
+- [x] Servidor en **`192.168.0.25`** (16 GB RAM, 221 GB disco) — *2026-11-30*
+- [x] `powerfin-gas` instalado en `/usr/local/bin` + `app` con `sudo` sin contraseña — *2026-11-30*
+- [x] Java 21.0.13 · Python 3.13.5 · **PostgreSQL 17.12** · Node 22.23.5 · nginx — *2026-11-30*
 
 ## Fase 5 — Base de datos (propia, no compartida)
 
 > El backend es **single-station**: no existe tabla/columna `station`. Naranjal necesita su propia
 > instancia de PostgreSQL y su propio backend.
 
-- [ ] Crear BD `powerfin_gas` + usuario de aplicación
-- [ ] `alembic upgrade head`
+- [x] BD `powerfin_gas` + `powerfin_gas_test` creadas — *2026-11-30*
+- [x] `alembic upgrade head` → `a1b2c3d4e5f6`, 30 tablas — *2026-11-30*
 - [ ] Cargar catálogo: `company_info`, `products`, `grades`, `tax_types`, `product_categories`
       → con el precio **vigente al día de la carga**, leído de esta consola (**SUPER `5.489` al
       2026-11-26**). ⚠️ Los precios **no se comparan ni se copian** de otra sucursal: cambian mes a mes
@@ -85,20 +85,23 @@ Actualizar `[ ]` → `[x]` con fecha al completar.
 
 ## Fase 6 — Backend, bridge y frontends
 
-- [ ] POS Backend (`:8080`, solo `127.0.0.1`)
-- [ ] FusionBridge (`:8090`) con **`FUSION_IP=192.168.0.20`**
-      (hoy `start.sh` y los `systemd` units traen `192.168.1.20` **hardcodeado** para PAUTE)
-- [ ] POS (`:5173`) y Admin (`:5174`)
-- [ ] nginx sirviendo `/` y `/admin`
-- [ ] Verificar `/health` del bridge: `fusionConnected: true`
+- [x] POS Backend (`:8080`, solo `127.0.0.1`) — *2026-11-30*
+- [x] FusionBridge (`:8090`) con **`FUSION_IP=192.168.0.20`** + `MemoryMax=1200M` — *2026-11-30*
+- [x] POS (`:5173`) y Admin (`:5174`) como `app` — *2026-11-30*
+- [x] nginx: POS en `https://192.168.0.25/`, **Admin en `:8443`** (el proyecto admin no tiene
+      `paths.base`, publicarlo en `/admin` da 404) — *2026-11-30*
+- [x] `/health` → `{"status":"UP","fusionConnected":true}` contra `192.168.0.20` — *2026-11-30*
 
 ## Fase 7 — Acceso remoto y operación
 
-- [ ] Nodo Tailscale de la sucursal (decidir si anuncia subnet route de la LAN: `192.168.0.0/24`
-      si se confirma como red definitiva de la sucursal)
+- [x] Nodo Tailscale `neoguayas-narnajal` = `100.100.51.22` — *2026-11-30*
+      ⚠️ **pendiente**: `ufw` no aplica a la tailnet (`ts-input` corre antes) → definir ACLs
+- [x] Firewall con perímetro = LAN: `443`/`8443` desde `192.168.0.0/24`; debug (`5173`/`5174`/`8090`)
+      solo por IP de soporte — *2026-12-01* · script `/opt/powerfin/bin/ufw-naranjal.sh`
+      (origen: `scripts/ufw-naranjal.sh`) · detalle en [RED_Y_ACCESOS.md](RED_Y_ACCESOS.md)
 - [ ] Cloudflare Tunnel + dominio propio (PAUTE usa `neoguayas-paute.apx5.com`)
 - [ ] `powerfin-gas backup-db` programado
-- [ ] Watchdog del bridge + `MemoryMax` en el unit (ver incidente SSE del 2026-11-21)
+- [x] Watchdog del bridge cada 60 s (trata `503` como vivo) + `MemoryMax=1200M` — *2026-11-30*
 - [ ] Turno de prueba completo: apertura → 3 despachos (uno por grado) → factura → cierre
 
 ## Fase 8 — Validación antes de operar en real
@@ -113,13 +116,13 @@ Actualizar `[ ]` → `[x]` con fecha al completar.
 
 ---
 
-## Bloqueos actuales (2026-11-25)
+## Bloqueos actuales (2026-11-30)
 
 | Bloqueo | Impacto |
 |---|---|
+| **Los 6 surtidores reportan `CLOSED`** (2026-11-30) | el POS no puede autorizar despachos. El bridge está OK (`connected: true`); revisar energía/cable de `COM40/41/42` |
 | Sin impresoras en la red | no se puede probar impresión |
-| Sin servidor | no hay backend, bridge, BD ni POS |
-| Levantamiento de lados A/B pendiente | no se pueden crear `dispensers`/`hoses` definitivos |
+| `ufw` no cubre la tailnet | `:8090` (API del bridge sin token) alcanzable desde cualquier nodo del tailnet → definir ACLs. **Ojo**: para la tailnet y el túnel futuro quien corta es **nginx** (`deny all` fuera de `192.168.0.0/24`), no `ufw` |
 
 > **Transacciones heredadas de fábrica (pumps 5-6, `AM=1.00` y `AM=25.00`)**: **quedaron en 0.00**
 > durante las pruebas de preset del 2026-11-25 (`REQ_PUMP_CLEAR_PRESET` las limpió). Ya no hay nada

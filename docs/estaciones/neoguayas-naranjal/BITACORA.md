@@ -5,6 +5,92 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-01 — Frontend inaccesible: era `ufw`, y el perímetro pasó a la LAN
+
+**Síntoma**: servidor recién encendido, servicios arriba, pero el POS y el Admin **no abrían**
+desde la laptop de desarrollo.
+
+**Causa (medida)**: `ufw` permitía `443`/`8443` **solo** desde `.130` y `.143`; la laptop amaneció
+con **`192.168.0.138`** (lease DHCP) → paquetes descartados antes de llegar a nginx. El `ping` y el
+`22` sí pasaban, que es lo que hacía parecer que el problema era el servidor.
+
+| Prueba desde `.138` | Antes | Después |
+|---|---|---|
+| `ping 192.168.0.25` | OK | OK |
+| `443` · `8443` · `5173` · `5174` · `8090` | filtrados | abiertos |
+| `https://192.168.0.25/` | sin conexión | **200** |
+| `https://192.168.0.25:8443/` | sin conexión | **200** |
+| login POS `desp1` | — | **200** (token, `DISPATCHER`, `NEOGAS`) |
+
+**El servidor estaba sano**: `pos-backend` `/health` 200, `fusion-bridge` 200 con
+`fusionConnected: true` → `192.168.0.20`, POS/Admin 200 desde el propio servidor, `postgresql@17-main`
+activo (0 despachos, 0 turnos), watchdog habilitado.
+
+**Cambio aplicado — el perímetro es la LAN, no la IP**
+
+- `443` y `8443` → `192.168.0.0/24` (UI de producción vía nginx). Se **borraron** las 6 reglas por
+  IP (`.130`, `.143`, `.138`) de esos dos puertos: eran la causa del fallo y quedaban redundantes.
+- `5173` · `5174` · `8090` siguen **por IP de soporte** (`.130`, `.143`, `.138`): son debug y el
+  `8090` no tiene token.
+- `22` sin cambios.
+- Script reproducible e idempotente: **`scripts/ufw-naranjal.sh`** → instalado en
+  `/opt/powerfin/bin/ufw-naranjal.sh`. Reinstalar el servidor ya no exige repetir el diagnóstico.
+- Respaldo previo: `/root/ufw_user*.rules.bak.20261201-120704`.
+
+**Por qué así**: `nginx` ya tenía `allow 192.168.0.0/24; deny all;`. `ufw` decide *quién llega a
+nginx* y nginx decide el resto; dos decisiones distintas, cada una en una sola capa.
+
+**Hallazgos laterales (no bloquean, registrados en `RED_Y_ACCESOS.md`)**
+
+1. La tailnet **no** es filtrada por `ufw` (`ts-input` es la regla 1 de `INPUT`); quien la corta es
+   **nginx** → desde `100.100.51.22` todo da **403**. Sigue pendiente definir ACLs / túnel.
+2. `cloudflared` llegaría desde `127.0.0.1` → también **403** con el `allow` actual. Hay que
+   ajustarlo el día del túnel.
+3. El **POS rechaza el dominio**: `Host: neoguayas-naranjal.apx5.com` → *“Blocked request. This
+   host is not allowed”* (vite). Al `pos/` le falta `allowedHosts` (el `admin/` sí lo tiene).
+4. **DHCP sin reserva** para los equipos de desarrollo: la laptop cambió `.130` → `.138` en ~24 h.
+   Conviene reservar IP en el router; con el modelo de subred ya no rompe el acceso, pero sí
+   rompe los puertos de debug.
+5. **Surtidores: 6/6 en `CLOSED`** — sigue el pendiente del 2026-11-30 (energía/cable de los
+   armarios `COM40/41/42`). El bridge está suscrito; al energizarlos deberían pasar a `IDLE`.
+
+---
+
+## 2026-11-30 — Servidor completo: backend, bridge, frontends, HTTPS y watchdog
+
+**Servidor nuevo** en `192.168.0.25` (Debian 13, kernel 6.12, 16 GB RAM, 221 GB disco),
+usuario de servicios `app` con `sudo` sin contraseña.
+
+**Stack instalado y verificado** (todo con `User=app`, unidades habilitadas al boot):
+
+| Componente | Verificación |
+|---|---|
+| PostgreSQL 17.12 | 30 tablas, `alembic_version = a1b2c3d4e5f6` (head), seed de Naranjal aplicado |
+| POS Backend `:8080` (127.0.0.1) | login `admin` → token; `/api/pos/config` y `/api/pos/prices` correctos |
+| FusionBridge `:8090` | `Connected to Wayne Fusion OK` → `192.168.0.20:3011`; `fusionConnected: true` |
+| POS `:5173` · Admin `:5174` | HTTP 200; `allowedHosts` del Admin ya incluye la IP y el dominio |
+| nginx | POS en `https://192.168.0.25/`, Admin en `:8443`, `/api/` y `/bridge/` proxeados; SSE verificado (`event:INIT`, `PING`) |
+| Watchdog | timer cada 60 s; `503` se interpreta como *bridge vivo sin Fusion*, no como cuelgue |
+| `ufw` | activo; `5173`/`8090` solo desde `.130` y `.143`; `5174` solo desde `.143`; `443`/`8443` idem |
+
+**Datos**: 3 surtidores, 10 pistolas, precios `SUPER 5.489` · `ECO_PAIS 3.124` · `DIESEL 3.063`,
+usuarios `admin` (ADMIN) + `desp1`/`desp2` (DISPATCHER), SRI en pruebas (`sri_environment=1`,
+Key49 deshabilitado).
+
+**Pendiente / bloqueado**
+
+1. **Los 6 surtidores reportan `CLOSED`** (no `IDLE`). El bridge recibe estados (`connected: true`,
+   `hoseCount` 1,1,2,2,2,2 = 10 pistolas), así que es **campo**: energía de los 3 armarios o los
+   ramales `COM40`/`COM41`/`COM42`.
+2. Impresoras de isla: `dispensers.printer_ip` vacío.
+3. `ufw` **no filtra la tailnet**: Tailscale inserta `ts-input` como regla 1 de `INPUT` y acepta
+   todo (`ShieldsUp: false`). Se resuelve con ACLs en la consola de Tailscale.
+4. Costos de compra: `product_cost_history` vacía → el KPI de utilidad sale en 0 hasta importar el
+   CSV del ERP.
+5. Cloudflare Tunnel / dominio: pendiente.
+
+---
+
 ## 2026-11-26 — Cambio de IP del Synergy a `192.168.0.20`
 
 **Cambio**: IP fija del Synergy reasignada de `192.168.10.20` → **`192.168.0.20`**.
