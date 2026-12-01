@@ -2,16 +2,47 @@
 
 > Servidor: **Debian 13** · Usuario: **`app`**
 >
-> **2 rutas de acceso al servidor:**
+> **2 servidores (una estación cada uno). No se mezclan.**
 >
-> | Ruta | IP | Cuándo usarla |
-> |---|---|---|
-> | **REMOTE** (Tailscale) | `100.97.47.123` | Desde cualquier lugar (por defecto) |
-> | **LOCAL** (LAN oficina) | `192.168.1.25` | En la oficina y Tailscale está caído |
+> | Estación | REMOTE (Tailscale) | LOCAL (LAN de la estación) | Script |
+> |---|---|---|---|
+> | **NEOGUAYAS PAUTE** | `100.97.47.123` | `192.168.1.25` | `./scripts/deploy-to-server.sh` |
+> | **NEOGUAYAS NARANJAL** | `100.100.51.22` | `192.168.0.25` | `./scripts/deploy-to-naranjal.sh` |
+>
+> El resto de este documento usa las IPs de PAUTE. Para Naranjal cambian **solo el script y la
+> IP**; el flujo de 2 etapas y los targets son idénticos:
+>
+> ```bash
+> ./scripts/deploy-to-naranjal.sh all          # → app@100.100.51.22 (Tailscale)
+> ./scripts/deploy-to-naranjal.sh all local    # → app@192.168.0.25 (LAN de la sucursal)
+> ```
+
+## ¿Qué componentes se suben y quién compila?
+
+| Componente | Qué se sube | ¿Compilar en desarrollo? | Dónde se compila |
+|---|---|---|---|
+| **POS Backend** (Python) | `pos_backend/app/` + `alembic/` + `alembic.ini` + `requirements.txt` | **No** | nada que compilar: Python se ejecuta tal cual |
+| **POS Frontend** (SvelteKit) | `pos/src/` | **No** | **en el servidor**: `deploy-frontend` corre `npm run build` |
+| **Admin** (SvelteKit) | `admin/src/` + `package.json` y configs | **No** | **en el servidor**: `deploy-admin` corre `npm run build` |
+| **FusionBridge** (Java) | `fusion-bridge/target/quarkus-app/` | **SÍ** (lo hace el script) | `deploy-fusion` corre `./mvnw package -DskipTests` **en tu máquina** y sube el JAR |
+
+→ **Lo único que se compila en desarrollo es el FusionBridge** (necesita Java 21 + Maven). Si no
+cambió nada de Java, no lo subes: `deploy-all` lo salta cuando el pre-deploy de `fusion/` está vacío.
+
+⚠️ **El deploy NO instala dependencias.** Si cambiaste `package.json` (frontend/Admin) o
+`requirements.txt` (backend), después de desplegar hay que instalarlas a mano en el servidor:
+
+```bash
+sudo -u app bash -lc 'cd /opt/powerfin/pos/pos && npm install'
+sudo -u app bash -lc 'cd /opt/powerfin/pos/admin && npm install'
+sudo -u app bash -lc 'cd /opt/powerfin/pos/backend && source venv/bin/activate && pip install -r requirements.txt'
+```
 
 ## ⚠️ Regla de oro
 
-**Toda compilación se hace en desarrollo.** Producción solo recibe archivos y los ejecuta.
+**Producción solo recibe archivos y los ejecuta.** La única compilación que ocurre en desarrollo es
+la del **FusionBridge** (el servidor no tiene JDK ni Maven). Los frontends se compilan **en el
+servidor** (`npm run build`) porque ahí viven los `node_modules`. El backend es Python: no se compila.
 
 Nunca subas:
 - `__pycache__/`, `*.pyc`, `.pytest_cache/` — caché Python
