@@ -14,14 +14,16 @@ import functools
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, text, update
 
 from app.models.company import SystemConfig
+from app.models.person import Person
 from app.services import identity_service
 from app.services.identity_service import (
     IdentityDisabledError,
     IdentityNotFoundError,
     IdentityProviderError,
+    PersonData,
     lookup_person,
 )
 
@@ -253,3 +255,74 @@ class TestPosEndpoint:
         )
         assert r.status_code == 503
         assert "datago_enabled" in r.json()["detail"]
+
+
+class TestAutoSave:
+    """The auto-save must not depend on how the unique constraint is named.
+
+    The Alembic migration creates `uq_persons_id_type_id_number` while the
+    model declares `persons_id_type_id_number_key`. A database built with
+    `alembic upgrade head` (every station) and one built with `create_all`
+    (the test schema) therefore disagree. Naming the constraint in
+    `ON CONFLICT` broke every lookup on Naranjal (HTTP 500) while PAUTE, whose
+    table got the model's name, kept working.
+    """
+
+    UNKNOWN_VALID_CEDULA = "0101644193"
+
+    async def _rename_constraint_to_the_migration_name(self, db):
+        await db.execute(text(
+            "ALTER TABLE persons RENAME CONSTRAINT "
+            "persons_id_type_id_number_key TO uq_persons_id_type_id_number"
+        ))
+        await db.commit()
+
+    @staticmethod
+    def _stub_person():
+        async def _found(db, id_type, id_number):
+            return PersonData(
+                name="PERSONA DEL REGISTRO",
+                id_type=id_type,
+                id_number=id_number,
+                address="DIRECCION",
+                email="p@example.com",
+                phone="0991112222",
+            )
+
+        return _found
+
+    async def test_autosave_works_with_the_migration_constraint_name(
+        self, client, db, auth_headers, monkeypatch
+    ):
+        await self._rename_constraint_to_the_migration_name(db)
+        monkeypatch.setattr("app.api.persons.lookup_person", self._stub_person())
+
+        r = await client.get(
+            "/api/pos/persons/lookup",
+            params={"id_type": "CED", "id_number": self.UNKNOWN_VALID_CEDULA},
+            headers=auth_headers,
+        )
+
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["found"] is True
+        assert body["source"] == "identity_api"
+        assert body["data"]["name"] == "PERSONA DEL REGISTRO"
+        assert body["data"]["person_id"] is not None
+
+    async def test_autosave_is_idempotent(self, client, db, auth_headers, monkeypatch):
+        await self._rename_constraint_to_the_migration_name(db)
+        monkeypatch.setattr("app.api.persons.lookup_person", self._stub_person())
+
+        for _ in range(2):
+            r = await client.get(
+                "/api/pos/persons/lookup",
+                params={"id_type": "CED", "id_number": self.UNKNOWN_VALID_CEDULA},
+                headers=auth_headers,
+            )
+            assert r.status_code == 200, r.text
+
+        rows = (await db.execute(
+            select(Person).where(Person.id_number == self.UNKNOWN_VALID_CEDULA)
+        )).scalars().all()
+        assert len(rows) == 1

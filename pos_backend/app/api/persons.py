@@ -148,7 +148,14 @@ async def person_lookup(
     # Avoids future API calls for the same person.
     # Uses INSERT … ON CONFLICT DO NOTHING to prevent
     # duplicates from concurrent requests.
-    # ═══════════════════════════════════════════════
+    #
+    # Conflict target by COLUMNS, never by constraint name: the migration
+    # (`uq_persons_id_type_id_number`) and the model
+    # (`persons_id_type_id_number_key`) disagree, so a database created by
+    # `alembic upgrade` and one created by `create_all` end up with different
+    # names. Naming the constraint broke every lookup on Naranjal with
+    # "constraint ... does not exist" (HTTP 500) while PAUTE worked fine.
+    # ══════════════════════════════════════════════
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     stmt = pg_insert(Person).values(
@@ -161,7 +168,7 @@ async def person_lookup(
         is_active=True,
         price_list_id=None,
     ).on_conflict_do_nothing(
-        constraint="persons_id_type_id_number_key"
+        index_elements=["id_type", "id_number"]
     )
     await db.execute(stmt)
     await db.commit()
