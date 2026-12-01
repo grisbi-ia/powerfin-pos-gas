@@ -540,6 +540,11 @@ Environment="FUSION_IP=<IP-DEL-SYNERGY>"
 Environment="FUSION_PORT=3011"
 Environment="POWERFIN_URL=http://localhost:8080"
 Environment="PRINTER_POLICY=ASK"
+# CORS: el navegador manda `Origin` en TODO POST (aunque sea el mismo dominio),
+# así que el bridge rechaza con 403 "CORS Rejected" cualquier origen que no
+# esté en la lista. Los orígenes de cada estación se declaran ACÁ (no en el
+# application.properties del repo, que trae IPs de PAUTE).
+Environment="QUARKUS_HTTP_CORS_ORIGINS=https://<IP-DEL-SERVIDOR>,http://<IP-DEL-SERVIDOR>:5173"
 
 StandardOutput=journal
 StandardError=journal
@@ -555,6 +560,18 @@ systemctl enable --now fusion-bridge
 
 > `MemoryMax` es un límite **del cgroup, no del JAR**: no viaja con el artefacto y debe existir en
 > cada servidor. Sin él, una fuga de memoria tumba el host completo.
+>
+> ⚠️ **`QUARKUS_HTTP_CORS_ORIGINS` es obligatorio en cada estación.** Ir por nginx en el mismo
+> dominio **no** evita CORS: el navegador envía `Origin` en los POST y Quarkus rechaza con
+> `403 CORS Rejected - Invalid origin` (+ cuerpo vacío) si el origen no está listado. Síntoma en
+> el POS: *“Authorization failed”* al autorizar el preset, mientras las lecturas (GET) funcionan.
+> Verificar:
+>
+> ```bash
+> curl -sk -i -X POST https://<IP>/bridge/api/dispatch/authorize \
+>   -H 'Content-Type: application/json' -H 'Origin: https://<IP>' -d '{}' | head -3
+> # 403 → falta el origen en la lista · 200/4xx ≠ CORS → OK
+> ```
 
 ### 7.5 Verificar
 

@@ -5,6 +5,57 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-01 — “Authorization failed” al vender: CORS del bridge sin el origen de Naranjal
+
+**Síntoma**: la búsqueda de clientes ya funcionaba, pero **autorizar la venta** fallaba con
+*“Authorization failed”*. En el backend no había ni un error.
+
+**Dónde estaba** (nginx `access.log`):
+
+```
+192.168.0.125 POST /bridge/api/dispatch/authorize → 403 (0 bytes)
+```
+
+Y al reproducirlo con el `Origin` del navegador:
+
+```
+HTTP/1.1 403 CORS Rejected - Invalid origin
+```
+
+**Causa**: `fusion-bridge/src/main/resources/application.properties` tiene los orígenes CORS
+**hardcodeados** y solo lista los de PAUTE (`http://192.168.1.10:5173`, `.100:5173`, localhost…).
+`https://192.168.0.25` **no estaba**.
+
+Por qué se comporta así:
+- Los **GET** funcionan (el navegador no manda `Origin` en peticiones del mismo origen).
+- Los **POST sí** mandan `Origin` siempre → Quarkus los rechaza con 403 y **cuerpo vacío**.
+- Ir por nginx en el mismo dominio **no evita CORS** (el comentario de `bridge.ts` que decía lo
+  contrario era falso).
+- En PAUTE no se nota porque allí el POS se abre directo en `http://192.168.1.10:5173`, origen que
+  **sí** está en la lista.
+
+**Corregido en el servidor** (sin recompilar el JAR), agregando al unit:
+
+```
+Environment="QUARKUS_HTTP_CORS_ORIGINS=https://192.168.0.25,https://neoguayas-naranjal.apx5.com,http://192.168.0.25,http://192.168.0.25:5173,http://192.168.0.25:5174,http://127.0.0.1:5173"
+```
+
+Respaldo del unit: `/root/fusion-bridge.service.bak.*`.
+
+**Verificado**
+
+| Origen enviado | Resultado |
+|---|---|
+| `https://192.168.0.25` (el del POS) | **200** (antes 403) |
+| `https://neoguayas-naranjal.apx5.com` | **200** (listo para el túnel) |
+| `https://sitio-ajeno.example` | **403** (sigue protegido) |
+
+**Documentado**: `docs/INSTALL.md` §7.4 — `QUARKUS_HTTP_CORS_ORIGINS` pasa a ser **obligatorio por
+estación** en el unit, con el `curl` de verificación. El `application.properties` del repo conserva
+la lista vieja (no se tocó para no recompilar el JAR de PAUTE).
+
+---
+
 ## 2026-12-01 — `pgcrypto` faltaba: el script de alta de usuarios del ERP no podía correr
 
 **Síntoma**: el mismo script de alta de usuarios que se usa en PAUTE falla en Naranjal con
