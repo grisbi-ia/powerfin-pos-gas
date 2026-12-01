@@ -400,12 +400,35 @@ CREATE TABLE dispatch_payments (
     dispatch_id        INTEGER NOT NULL REFERENCES dispatches(dispatch_id),
     payment_method_id  INTEGER NOT NULL REFERENCES payment_methods(payment_method_id),
     amount             NUMERIC(12,2) NOT NULL,
-    reference_code     VARCHAR(100),
+    reference_code     VARCHAR(100),          -- 100 caracteres: cuenta + Nro. de cheque
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_dispatch_payments_dispatch ON dispatch_payments(dispatch_id);
 ```
+
+#### `reference_code` — largo aceptado: **100 caracteres**
+
+Es la referencia del pago que exige el método (`payment_methods.requires_reference`):
+comprobante de tarjeta, voucher, **o cuenta + número de cheque**.
+
+```
+"CTA CTE 001234567890 BANCO PICHINCHA - CHQ 00012345"   → 35 caracteres ✅
+```
+
+| Capa | Límite | Qué pasa si se excede |
+|---|---|---|
+| `dispatch_payments.reference_code` | `VARCHAR(100)` | error de PostgreSQL |
+| `CollectDispatchRequest` / `PaymentItemRequest` | `max_length=100` | **422** con mensaje claro |
+| POS (`SaleWizard`, `confirmation`) | `maxlength="100"` + contador | el navegador no deja escribir más |
+
+> La validación en el esquema se agregó porque, sin ella, un texto más largo
+> llegaba a PostgreSQL y el cobro fallaba con un **500 después de haber despachado
+> el combustible** (el despacho quedaba sin cobrar).
+>
+> Para cheques existe el método `CHECK` / `CHEQUE` (`sri_code = 20`,
+> `requires_reference = true`): el número de cheque va en este campo, no hay
+> columnas separadas de banco/cuenta.
 
 ### Bloque 11: Caja y transferencias
 

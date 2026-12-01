@@ -383,14 +383,17 @@ class CollectDispatchRequest(BaseModel):
     payment_method_id: int = 1
     collected_amount: Decimal
     change_amount: Decimal = Decimal("0")
-    reference_code: Optional[str] = None
+    # Mismo límite que la columna `dispatch_payments.reference_code` (varchar(100)).
+    # Sin esto, un texto más largo llegaba a PostgreSQL y reventaba con un 500
+    # DESPUÉS de haber despachado el combustible: 422 con mensaje claro es mejor.
+    reference_code: Optional[str] = Field(None, max_length=100)
     payments: list["PaymentItemRequest"] = []
 
 
 class PaymentItemRequest(BaseModel):
     payment_method_id: int
     amount: Decimal
-    reference_code: Optional[str] = None
+    reference_code: Optional[str] = Field(None, max_length=100)
 
 
 class CollectDispatchResponse(BaseModel):

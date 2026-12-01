@@ -213,10 +213,12 @@
 							id="ref-code"
 							type="text"
 							bind:value={referenceCode}
-							placeholder="Nro. de transacción / voucher"
+							maxlength="100"
+							placeholder="Cuenta + Nro. de cheque / voucher"
 							class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm
 								focus:border-primary focus:outline-none"
 						/>
+						<div class="text-xs text-gray-400 mt-1">{referenceCode.length}/100</div>
 					</div>
 				{/if}
 

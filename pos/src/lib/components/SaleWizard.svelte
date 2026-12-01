@@ -1320,7 +1320,8 @@
 						{/each}
 					</div>
 					{#if needsReference}
-						<input type="text" bind:value={referenceCode} placeholder="Nro. de transacción / voucher" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm mb-3 focus:border-primary focus:outline-none" />
+						<input type="text" bind:value={referenceCode} maxlength="100" placeholder="Cuenta + Nro. de cheque / voucher" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm mb-3 focus:border-primary focus:outline-none" />
+						<div class="text-xs text-gray-400 mb-3 -mt-2">{referenceCode.length}/100</div>
 					{/if}
 					<div class="bg-gray-50 rounded-xl p-3 mb-3">
 						<div class="flex justify-between text-sm mb-2"><span class="text-gray-500">Total a cobrar</span><span class="font-bold">${finalAmount.toFixed(2)}</span></div>
