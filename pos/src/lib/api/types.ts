@@ -181,6 +181,9 @@ export interface PersonLookupResult {
 	/** True when the external provider (Sercobaco/SRI) could not be reached:
 	 * the identification is locally valid but the name was NOT verified. */
 	external_lookup_failed?: boolean;
+	/** True when the station has the automatic lookup switched off
+	 * (`datago_enabled=false`): no request was made, capture is manual. */
+	external_lookup_disabled?: boolean;
 	warning?: string;
 }
 
