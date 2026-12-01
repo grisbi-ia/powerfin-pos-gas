@@ -15,6 +15,15 @@
 - ⚠️ **PAUTE**: insertar las 5 filas `datago_*` antes de desplegar este backend, o la consulta
   quedará deshabilitada (SQL en `docs/IDENTITY_API.md`).
 
+**PAUTE — actualización pendiente (documentada, sin ejecutar)**
+
+- Corre ≈ `v0.40.10`. Lo que falta es **solo backend**: no hay migraciones ni cambios de Java.
+- **Bloqueante**: insertar las 5 filas `datago_*` en `system_config` (con la API key nueva) **antes**
+  del deploy; sin ellas la consulta de identidad queda deshabilitada (degradación visible).
+- También pendiente: la llave SSH de la máquina de desarrollo no está autorizada en PAUTE
+  (`ssh-copy-id`) → `deploy-to-server.sh` no puede subir nada por esa vía.
+- Runbook completo y rollback: **`docs/ACTUALIZACION.md` → «PAUTE — pendientes para la próxima ventana»**.
+
 **Operación de la estación**
 
 - Firewall por LAN (`80/443/8443`) + `80 → HTTPS`; los celulares tenían el marcador viejo

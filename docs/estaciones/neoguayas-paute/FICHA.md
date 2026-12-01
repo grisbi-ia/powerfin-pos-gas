@@ -82,5 +82,11 @@ Datos reales de la BD al 2026-11-25:
 
 ## Archivos relacionados
 
+- **[ESTACION.env](ESTACION.env)** — configuración que consumen los scripts (`scripts/estacion.sh`)
 - [RED_Y_ACCESOS.md](RED_Y_ACCESOS.md) · [EQUIPOS.md](EQUIPOS.md) · [TOPOLOGIA_DISPENSADORES.md](TOPOLOGIA_DISPENSADORES.md)
 - `CREDENCIALES.md` (local, no versionado)
+
+> ⏭ **Actualización pendiente** (de `v0.40.10` a la versión vigente): ver
+> **[docs/ACTUALIZACION.md → PAUTE](../../ACTUALIZACION.md#paute--pendientes-para-la-próxima-ventana)**.
+> Es solo backend, y lo bloqueante es insertar las 5 filas `datago_*` en `system_config`
+> antes de desplegar.

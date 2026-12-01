@@ -18,6 +18,9 @@
 > ./scripts/estacion.sh naranjal all              # config del servidor + deploy
 > ```
 >
+> 📘 **Antes de subir una versión a una estación en producción**: `docs/ACTUALIZACION.md`
+> (checklist genérico + los pendientes concretos de cada estación).
+>
 > **`scripts/estacion.sh` es la vía vigente** (ver «Configurar una estación» en
 > `docs/estaciones/README.md`): la configuración sale de
 > `docs/estaciones/<estacion>/ESTACION.env`, no de editar el servidor ni de clonar scripts.
