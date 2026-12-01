@@ -97,7 +97,7 @@ class TestLookupRejectsInvalidIdentification:
         """A valid but unknown cédula whose provider is down says so explicitly."""
         from app.services.identity_service import IdentityProviderError
 
-        async def _boom(id_type, id_number):
+        async def _boom(db, id_type, id_number):
             raise IdentityProviderError("Sercobaco caído")
 
         monkeypatch.setattr("app.api.persons.lookup_person", _boom)
@@ -124,7 +124,7 @@ class TestLookupRejectsInvalidIdentification:
         """
         from app.services.identity_service import IdentityNotFoundError
 
-        async def _not_found(id_type, id_number):
+        async def _not_found(db, id_type, id_number):
             raise IdentityNotFoundError("RUC no encontrado en SRI")
 
         monkeypatch.setattr("app.api.persons.lookup_person", _not_found)

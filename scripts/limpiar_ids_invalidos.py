@@ -58,11 +58,11 @@ from app.services.id_validation import cedula_error, ruc_error  # noqa: E402
 
 DEFAULT_DSN = "postgresql://agent_llm:AgentLLM123@100.97.47.123:5432/powerfin_gas"
 
-IDENTITY_API_URL = "http://131.161.221.131:2356"
-IDENTITY_API_TOKEN = os.environ.get(
-    "IDENTITY_API_TOKEN",
-    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJnYXMiLCJ1c2VySWQiOjUsImVtYWlsIjoiZ2FzQGRhdGFnby5jb20iLCJmdWxsTmFtZSI6IlBvd2VyZmluIFBPUyBHQVMgSW50ZWdyYXRpb24iLCJyb2xlcyI6WyJBUElfQ0xJRU5UIl0sImlhdCI6MTc4MDQyODI3OSwiZXhwIjoxODExOTY0Mjc5fQ.fYSb--was6n089W-CCZUzY2vSL7qYKt1VUq_eiaYLtA",
-)
+IDENTITY_API_URL = os.environ.get("DATAGO_BASE_URL", "http://131.161.221.131:2356")
+# The API key is NEVER hardcoded: pass it in the environment, or let the script
+# read it from system_config (see --api-key-from-db).
+IDENTITY_API_KEY = os.environ.get("DATAGO_API_KEY", "")
+IDENTITY_ENDPOINT_PROFILE = os.environ.get("DATAGO_ENDPOINT_PROFILE", "BASIC")
 
 BACKUP_DDL = """
 CREATE TABLE IF NOT EXISTS persons_invalid_id_backup (
@@ -84,8 +84,8 @@ def _sri_lookup(ruc: str, timeout: int = 20) -> tuple[str, str]:
     'NOT_FOUND' → the registry does not know it → clear it
     'ERROR'     → provider down → do NOT clear it (never guess)
     """
-    url = f"{IDENTITY_API_URL}/v1/info/ALL/sri/{ruc}"
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {IDENTITY_API_TOKEN}"})
+    url = f"{IDENTITY_API_URL}/v1/info/{IDENTITY_ENDPOINT_PROFILE}/sri/{ruc}"
+    req = urllib.request.Request(url, headers={"X-API-Key": IDENTITY_API_KEY})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.load(resp)
@@ -150,6 +150,17 @@ async def main() -> int:
     parser.add_argument("--backup-file", default=None,
                         help="Ruta del CSV de respaldo (default: /tmp/ids_invalidos_backup_<ts>.csv)")
     args = parser.parse_args()
+
+    # The registry check needs the DATAGO key; without it every lookup would be
+    # an 'ERROR' (silently clearing nothing). Fail fast and say how to pass it.
+    if args.verify_ruc_registry and not IDENTITY_API_KEY:
+        print(
+            "ERROR: falta la API key de DATAGO.\n"
+            "       export DATAGO_API_KEY=dgo_...   "
+            "(o usar --no-verify-ruc-registry para omitir el registro)",
+            file=sys.stderr,
+        )
+        return 2
 
     persons, historically_rejected = await _load_persons(args.dsn)
     print(f"Personas activas con identificación: {len(persons)}")

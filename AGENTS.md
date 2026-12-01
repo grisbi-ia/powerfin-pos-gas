@@ -349,6 +349,18 @@ Ready for production integration with POS frontend.
       además **watchdog de salud** cada 60 s (`scripts/fusion-bridge-watchdog.sh` +
       `scripts/systemd/`) y `MemoryMax=1200M` en el unit. Desplegado 2026-11-21 18:41.
 
+- [x] v0.41.0: **DATAGO parametrizado** (identidad Sercobaco/SRI). La URL y el JWT
+      hardcodeados en `identity_service.py` pasaron a `system_config`:
+      `datago_enabled` · `datago_api_key` · `datago_base_url` ·
+      `datago_endpoint_profile` (`BASIC`) · `datago_timeout_seconds`. Autenticación nueva
+      **`X-API-Key`** (el Bearer JWT fue revocado por el proveedor: devolvía 401). Con
+      `datago_enabled=false` **no se hace ninguna petición** (1.7 ms medidos) y el POS pasa a
+      registro manual con aviso explícito. `401/403` se reporta como fallo de credencial, nunca
+      como “identificación inexistente”. 9 tests nuevos (`test_identity_datago.py`) → **569**.
+      ⚠️ Antes de desplegar este backend en PAUTE hay que insertar las 5 filas
+      `datago_*`: sin `datago_enabled=true` la consulta queda deshabilitada. Ver
+      `docs/IDENTITY_API.md`.
+
 **Próximas tareas (fuente viva: NEXT_SESSION.md).**
 - [x] **2026-09-13**: `scripts/limpiar_ids_invalidos.py --apply` ejecutado → **198 clientes**
       con `id_number = NULL` (respaldo CSV en `/tmp/ids_invalidos_backup_20260914_023929.csv`).

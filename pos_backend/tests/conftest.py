@@ -104,6 +104,13 @@ async def _seed_data(db: AsyncSession):
     db.add(SystemConfig(key="key49_sandbox", value="true"))
     db.add(SystemConfig(key="key49_enabled", value="true"))
     db.add(SystemConfig(key="powerfin_system_provider_ruc", value="0190411826001"))
+    # DATAGO (identity lookup). Disabled by default so no test ever reaches the
+    # network; tests that exercise it flip `datago_enabled` explicitly.
+    db.add(SystemConfig(key="datago_enabled", value="false"))
+    db.add(SystemConfig(key="datago_api_key", value="dgo_test_0000000000000000000000000"))
+    db.add(SystemConfig(key="datago_base_url", value="http://datago.test"))
+    db.add(SystemConfig(key="datago_endpoint_profile", value="BASIC"))
+    db.add(SystemConfig(key="datago_timeout_seconds", value="5"))
 
     admin_role = Role(code="ADMIN", name="Admin")
     disp_role = Role(code="DISPATCHER", name="Despachador")

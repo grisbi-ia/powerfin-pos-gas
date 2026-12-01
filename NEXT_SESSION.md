@@ -1,5 +1,28 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 DATAGO parametrizado + firewall LAN + pgcrypto en NARANJAL — 2026-12-01 (v0.41.0)
+
+**Consulta de identidad (Sercobaco/SRI) fuera del código**
+
+- El proveedor **migró de Bearer JWT a `X-API-Key`** y el perfil `ALL` → `BASIC`. El JWT viejo
+  quedó **revocado** (401): por eso la consulta no funcionaba pese a tener `exp` válido hasta 2027.
+- Todo se lee de `system_config` en cada consulta: `datago_enabled`, `datago_api_key`,
+  `datago_base_url`, `datago_endpoint_profile`, `datago_timeout_seconds`.
+- `datago_enabled=false` → **cero peticiones** (medido: 1.7 ms) y el POS cae a registro manual
+  con aviso visible. `401/403` = fallo de credencial explícito (nunca “no existe”).
+- `scripts/limpiar_ids_invalidos.py` ya no lleva el token: exige `DATAGO_API_KEY` en el entorno.
+- Verificado en Naranjal: cédula inexistente → `IdentityNotFoundError`; RUC real → nombre+dirección.
+- ⚠️ **PAUTE**: insertar las 5 filas `datago_*` antes de desplegar este backend, o la consulta
+  quedará deshabilitada (SQL en `docs/IDENTITY_API.md`).
+
+**Operación de la estación**
+
+- Firewall por LAN (`80/443/8443`) + `80 → HTTPS`; los celulares tenían el marcador viejo
+  `:5173` (dev server). Ver `docs/estaciones/neoguayas-naranjal/BITACORA.md`.
+- `pgcrypto` instalado en las dos bases: el script de alta de usuarios del ERP
+  (`crypt(pin, gen_salt('bf'))`) ya funciona. Mejor forma: una sola sentencia (INSTALL §6.4).
+- Sigue bloqueante: **6/6 surtidores en `CLOSED`** (energía/cableado de `COM40/41/42`).
+
 ## 🆕 Sucursal NEOGUAYAS NARANJAL — red, consola, topología y BD local validadas — 2026-11-25/26
 
 Sucursal nueva **en instalación**. **No se tocó el código del proyecto** (no corresponde versión

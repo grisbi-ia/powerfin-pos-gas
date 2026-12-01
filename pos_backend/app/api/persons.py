@@ -11,6 +11,7 @@ from app.models.user import User
 from app.schemas import UpdatePersonRequest
 from app.services.id_validation import normalize_id_number, validate_identification
 from app.services.identity_service import (
+    IdentityDisabledError,
     IdentityLookupError,
     IdentityNotFoundError,
     lookup_person,
@@ -33,7 +34,8 @@ async def person_lookup(
        invalid number never reaches the DB nor the external API: it comes
        back as 422 so the dispatcher asks the customer again.
     1. Search local PostgreSQL → if found, return immediately
-    2. Call external identity API (Sercobaco/SRI) with 5s timeout
+    2. Call external identity API (DATAGO/Sercobaco/SRI) with the timeout from
+       `system_config` — skipped entirely when `datago_enabled` is off
     3. If external API returns data, return it (marked as local: false)
     4. If nothing found, return found: false → POS shows manual form
     """
@@ -100,7 +102,7 @@ async def person_lookup(
     # Step 2: Try external identity API
     # ═══════════════════════════════════════════════
     try:
-        external = await lookup_person(id_type, id_number)
+        external = await lookup_person(db, id_type, id_number)
     except IdentityNotFoundError as e:
         # The registry answered: the number does not exist. Key49 would reject the
         # invoice, so the dispatcher must ask the customer again (blocked).
@@ -111,6 +113,20 @@ async def person_lookup(
                 "facturar con una identificación inexistente."
             ),
         ) from e
+    except IdentityDisabledError:
+        # DATAGO off for this station: a configuration choice, not an outage.
+        # No request was made, so the answer is immediate.
+        return {
+            "found": False,
+            "local": False,
+            "source": None,
+            "data": None,
+            "external_lookup_disabled": True,
+            "warning": (
+                "Consulta automática de identidad deshabilitada en esta estación. "
+                "Registre los datos del cliente manualmente."
+            ),
+        }
     except IdentityLookupError:
         # Step 3: Nothing found anywhere. The identification itself is valid
         # (step 0), so the POS may register it manually — but the failed
@@ -122,7 +138,7 @@ async def person_lookup(
             "data": None,
             "external_lookup_failed": True,
             "warning": (
-                "No se pudo verificar automáticamente (Sercobaco/SRI). "
+                "No se pudo verificar automáticamente (DATAGO / Sercobaco / SRI). "
                 "Confirme el nombre y los datos con el cliente."
             ),
         }
