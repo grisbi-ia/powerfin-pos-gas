@@ -95,6 +95,7 @@ respuesta. No es una falla del equipo — bajar el bridge para diagnosticar.
 | Puerto | Alcance | Para qué |
 |---|---|---|
 | `22` | como esté configurado hoy | SSH |
+| **`80`** | **`192.168.0.0/24`** | redirige a HTTPS (un celular que escribe la IP pelada entra por `http://`) |
 | **`443`** | **`192.168.0.0/24`** | POS (vía nginx) |
 | **`8443`** | **`192.168.0.0/24`** | Admin (vía nginx) |
 | `5173` · `5174` · `8090` | solo IPs de soporte | dev server POS · dev server Admin · API del bridge (sin token) |

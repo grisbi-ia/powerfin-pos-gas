@@ -3,9 +3,12 @@
 # ufw-naranjal.sh — Firewall del servidor NEOGUAYAS NARANJAL (192.168.0.25)
 #
 # Modelo (decidido 2026-12-01): el perímetro es la LAN de la sucursal.
-#   · 443 / 8443 (UI de producción vía nginx)  → toda la LAN 192.168.0.0/24
+#   · 80 (redirige a HTTPS) · 443 · 8443        → toda la LAN 192.168.0.0/24
 #   · 22 (SSH)                                  → como esté configurado hoy, no se toca
 #   · 5173 / 5174 / 8090 (debug, sin token)     → solo equipos de soporte, por IP
+#
+# El 80 existe solo para redirigir: un celular que escribe la IP pelada entra por
+# http:// y antes fallaba con "no se puede acceder al sitio".
 #
 # Por qué: las reglas por IP para 443/8443 se rompían cada vez que el DHCP
 # cambiaba la IP de un equipo (pasó el 2026-12-01 con la laptop de desarrollo,
@@ -24,7 +27,7 @@
 set -euo pipefail
 
 LAN="192.168.0.0/24"
-UI_PORTS=(443 8443)
+UI_PORTS=(80 443 8443)
 
 # Puertos de debug: solo equipos de soporte. Formato "host:puerto,puerto"
 SUPPORT_MATRIX=(
@@ -85,10 +88,10 @@ echo "== Convergencia: dejar una sola forma por regla (proto tcp) =="
 # Two things are redundant once the block above has run:
 #   1. legacy rules declared without `proto tcp` (e.g. `443` instead of `443/tcp`)
 #      — this script always declares proto tcp, so the bare form is residue;
-#   2. per-IP rules on 443/8443 — the LAN rule already covers every host.
+#   2. per-IP rules on 80/443/8443 — the LAN rule already covers every host.
 # Both are collected from a single status snapshot and deleted in descending
 # order so the rule numbers stay valid while deleting.
-MANAGED_RE='443|8443|5173|5174|8090'
+MANAGED_RE='80|443|8443|5173|5174|8090'
 # Snapshot once, then parse it twice; `|| true` because "no matches" is the
 # desired end state, not a failure (and `set -o pipefail` would abort on it).
 SNAPSHOT=$(ufw status numbered)
@@ -96,7 +99,7 @@ STALE=$({ echo "$SNAPSHOT" \
   | grep -E "^\[ *[0-9]+\] ($MANAGED_RE) " \
   | sed -n 's/^\[ *\([0-9]*\)\].*/\1/p' \
   ; echo "$SNAPSHOT" \
-  | grep -E "^\[ *[0-9]+\] (443|8443)/tcp " \
+  | grep -E "^\[ *[0-9]+\] (80|443|8443)/tcp " \
   | grep -E '192\.168\.[0-9]+\.[0-9]+ ' \
   | sed -n 's/^\[ *\([0-9]*\)\].*/\1/p' \
   ; } | sort -rnu || true)

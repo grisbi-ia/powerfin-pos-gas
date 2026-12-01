@@ -5,6 +5,42 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-01 — Celulares de facturación: apuntaban al puerto `5173` (dev), no a HTTPS
+
+**Síntoma**: desde los celulares de facturación “no carga” la página.
+
+**Causa (medida en el servidor, no supuesta)**: los equipos tienen guardado el marcador viejo
+**`http://192.168.0.25:5173`** — el puerto del *dev server* de vite, que nunca se abrió a la LAN.
+
+```
+dmesg → UFW BLOCK:
+  33 × 192.168.0.112 → DPT 5173     (celular, MAC aleatoria 7e:29:…)
+   1 × 192.168.0.157 → DPT 5173
+```
+
+`access.log` de nginx **no tiene ni una petición** de `.112` ni de `.157`: no llegaban a nginx, el
+paquete moría en `ufw`. No era la app ni el backend.
+
+**Cambio aplicado**
+
+- `80/tcp` desde `192.168.0.0/24` + bloque nginx **HTTP → HTTPS**
+  (`/etc/nginx/snippets/powerfin-pos-http-redirect.conf`, incluido desde `powerfin-pos`):
+  escribir la IP pelada en la barra del celular (que entra por `http://`) ahora redirige a HTTPS
+  en vez de fallar. Respaldo previo del vhost: `/root/powerfin-pos.nginx.bak.*`.
+- `scripts/ufw-naranjal.sh` ahora gestiona también el `80` (y su convergencia).
+- **`5173` sigue cerrado a la LAN a propósito**: es el dev server en **HTTP plano** — el PIN viaja
+  sin cifrar y además no es contexto seguro (sin service worker, sin PWA instalable).
+
+**URL correcta para los equipos de la estación**: **`https://192.168.0.25`**
+
+⚠️ El certificado es **autofirmado** (SAN `IP 192.168.0.25` + `neoguayas-naranjal.apx5.com`,
+TLS 1.2/1.3, válido hasta 2036). En el celular hay que aceptarlo **una vez**:
+*“Avanzado” → “Continuar a 192.168.0.25 (no seguro)”*. Consecuencia: **Chrome no ofrecerá instalar
+la PWA**. Para que no haya advertencia (y la PWA sí se pueda instalar) hay dos caminos, pendientes:
+**Cloudflare Tunnel + dominio** (como PAUTE) o una **CA local** instalada en cada celular.
+
+---
+
 ## 2026-12-01 — Frontend inaccesible: era `ufw`, y el perímetro pasó a la LAN
 
 **Síntoma**: servidor recién encendido, servicios arriba, pero el POS y el Admin **no abrían**
