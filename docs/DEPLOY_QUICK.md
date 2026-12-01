@@ -4,18 +4,24 @@
 >
 > **2 servidores (una estación cada uno). No se mezclan.**
 >
-> | Estación | REMOTE (Tailscale) | LOCAL (LAN de la estación) | Script |
+> | Estación | REMOTE (Tailscale) | LOCAL (LAN de la estación) | Vía vigente |
 > |---|---|---|---|
-> | **NEOGUAYAS PAUTE** | `100.97.47.123` | `192.168.1.25` | `./scripts/deploy-to-server.sh` |
-> | **NEOGUAYAS NARANJAL** | `100.100.51.22` | `192.168.0.25` | `./scripts/deploy-to-naranjal.sh` |
+> | **NEOGUAYAS PAUTE** | `100.97.47.123` | `192.168.1.25` | `./scripts/deploy-to-server.sh` *(migrar a `estacion.sh`)* |
+> | **NEOGUAYAS NARANJAL** | `100.100.51.22` | `192.168.0.25` | **`./scripts/estacion.sh naranjal`** |
 >
 > El resto de este documento usa las IPs de PAUTE. Para Naranjal cambian **solo el script y la
 > IP**; el flujo de 2 etapas y los targets son idénticos:
 >
 > ```bash
-> ./scripts/deploy-to-naranjal.sh all          # → app@100.100.51.22 (Tailscale)
-> ./scripts/deploy-to-naranjal.sh all local    # → app@192.168.0.25 (LAN de la sucursal)
+> ./scripts/estacion.sh naranjal deploy           # los 4 componentes
+> ./scripts/estacion.sh naranjal deploy backend   # solo uno
+> ./scripts/estacion.sh naranjal all              # config del servidor + deploy
 > ```
+>
+> **`scripts/estacion.sh` es la vía vigente** (ver «Configurar una estación» en
+> `docs/estaciones/README.md`): la configuración sale de
+> `docs/estaciones/<estacion>/ESTACION.env`, no de editar el servidor ni de clonar scripts.
+> `deploy-to-naranjal.sh` quedó como envoltorio deprecado.
 
 ## ¿Qué componentes se suben y quién compila?
 

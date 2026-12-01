@@ -5,6 +5,40 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-01 — Configuración de estación centralizada: `ESTACION.env` + `scripts/estacion.sh`
+
+**Problema**: configurar una estación obligaba a editar a mano **cinco** sitios: el unit de
+systemd (IP del Fusion y CORS), el vhost de nginx, las reglas de `ufw`, las filas de
+`system_config` y **clonar `deploy-to-server.sh`** en un script nuevo. Los dos scripts de deploy
+diferían en ~50 líneas una vez normalizadas IPs y nombres: duplicación pura.
+
+**Solución aplicada (v0.42.0)**
+
+- **`docs/estaciones/<est>/ESTACION.env`** → única fuente de verdad técnica de la estación
+  (LAN, IPs, Synergy, dominio, puertos, IPs de soporte, `system_config` no secreto).
+  Secretos **nunca** ahí: se pasan por entorno (`DATAGO_API_KEY`, `KEY49_API_KEY`).
+- **`scripts/estacion.sh <est> <accion>`** con `check · firewall · bridge · nginx · db · deploy · all`,
+  idempotente, con `--dry-run`, `--host lan|remote` y `diff` antes de escribir.
+  Si `nginx -t` falla, **restaura el respaldo automáticamente**.
+  Si la ficha tiene `PENDIENTE`, **aborta y dice qué falta**.
+- `deploy-to-naranjal.sh` → envoltorio deprecado (una línea) que llama a `estacion.sh`.
+
+**Corrido en Naranjal** (todo verificado, segunda corrida = “sin cambios”)
+
+| Acción | Resultado |
+|---|---|
+| `check` | SSH OK · backend 200 · bridge 200 |
+| `firewall` | mismas reglas (+ `5174` para `.130`, ahora derivado de la ficha) |
+| `bridge` | unit regenerado · `fusionConnected: true` |
+| `nginx` | vhost regenerado desde la ficha · `nginx -t` OK · POS/Admin 200 |
+| `deploy backend` | desplegado y `health 200` |
+| CORS | `POST authorize` con `Origin` del POS → **200** |
+
+**Lo que queda para la próxima estación**: copiar `_PLANTILLA`, completar `ESTACION.env` con datos
+medidos y correr `./scripts/estacion.sh <est> all`. Ni un archivo de código.
+
+---
+
 ## 2026-12-01 — “Authorization failed” al vender: CORS del bridge sin el origen de Naranjal
 
 **Síntoma**: la búsqueda de clientes ya funcionaba, pero **autorizar la venta** fallaba con

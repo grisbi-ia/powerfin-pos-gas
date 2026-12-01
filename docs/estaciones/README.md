@@ -32,8 +32,32 @@ Fichas operativas de cada gasolinera donde corre (o se está instalando) Powerfi
 | `TOPOLOGIA_DISPENSADORES.md` | Mapeo real armario/lado/pistola → `fusion_pump_id`/`fusion_hose_id`/grado |
 | `BITACORA.md` | Bitácora de campo: qué se hizo cada día, cómo se verificó y qué quedó pendiente |
 | `PUESTA_EN_MARCHA.md` | Checklist de instalación (solo mientras la estación no está en producción) |
+| **`ESTACION.env`** | **Configuración viva que consumen los scripts** (IPs, puertos, CORS, firewall, `system_config`). Es la **única fuente de verdad** técnica de la estación — no se editan los archivos del servidor a mano |
 | `CREDENCIALES.md` | **NO versionado** — contraseñas, API keys, IDs de túnel |
 | `CREDENCIALES.example.md` | Sí versionado — la plantilla, con placeholders |
+
+## Configurar una estación (no se toca código)
+
+`ESTACION.env` + `scripts/estacion.sh`. Todo es **idempotente**: correrlo otra vez deja el
+servidor igual, y si algo difiere muestra el `diff` antes de escribir.
+
+```bash
+./scripts/estacion.sh <estacion> check      # valida ficha + conexión + health
+./scripts/estacion.sh <estacion> firewall   # ufw (perímetro = LAN de la ficha)
+./scripts/estacion.sh <estacion> bridge     # env del FusionBridge (IP Fusion, CORS)
+./scripts/estacion.sh <estacion> nginx      # vhost generado desde la ficha
+./scripts/estacion.sh <estacion> db         # filas NO secretas de system_config
+./scripts/estacion.sh <estacion> deploy     # backend + fusion + frontend + admin
+./scripts/estacion.sh <estacion> all        # todo, en orden
+```
+
+Opciones: `--host lan|remote` (ruta al servidor), `--dry-run` (no escribe nada).
+
+> **Secretos**: nunca van en `ESTACION.env`. `DATAGO_API_KEY` y `KEY49_API_KEY` se pasan por
+> entorno y el script no los imprime.
+
+> **Si un valor no se midió**, se deja `PENDIENTE`: el script aborta y dice cuál falta, en vez de
+> inventar un default.
 
 ## Secretos
 
@@ -48,6 +72,10 @@ en ese archivo.
 
 ```bash
 cp -r docs/estaciones/_PLANTILLA docs/estaciones/<empresa>-<sucursal>
+# completar ESTACION.env con datos MEDIDOS (nada de copiar los de otra sucursal)
+./scripts/estacion.sh <sucursal> check     # debe pasar antes de tocar el servidor
+./scripts/estacion.sh <sucursal> all
+```
 # completar los TODO con datos medidos, no con los de otra sucursal
 ```
 
