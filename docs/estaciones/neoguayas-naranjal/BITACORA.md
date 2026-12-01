@@ -5,6 +5,47 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-01 — `pgcrypto` faltaba: el script de alta de usuarios del ERP no podía correr
+
+**Síntoma**: el mismo script de alta de usuarios que se usa en PAUTE falla en Naranjal con
+`function crypt(text, text) does not exist`.
+
+**Causa (medida)**: en `powerfin_gas` de esta estación solo estaba `plpgsql`; **`pgcrypto` nunca se
+creó**. En PAUTE sí está (`pgcrypto 1.3`) — por eso allá (`crypt('pin', gen_salt('bf'))`) funciona
+desde el primer día. Los archivos de la extensión **sí** estaban el servidor
+(`/usr/share/postgresql/17/extension/pgcrypto.control`), solo faltaba crearla.
+
+```
+powerfin_gas  (antes)  →  pgcrypto  ausente
+powerfin_gas_test (antes) →  pgcrypto  ausente
+PAUTE powerfin_gas     →  pgcrypto 1.3 ✔
+```
+
+**Corregido** en `powerfin_gas` **y** `powerfin_gas_test`:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+```
+
+**Verificado de punta a punta** (no solo que la función exista): se creó un usuario con el script
+tal cual se usa en PAUTE, entró por `/api/pos/auth/login` con **HTTP 200** y token válido, y el
+usuario de prueba se borró después.
+
+| Prueba | Resultado |
+|---|---|
+| `SELECT crypt('1234', gen_salt('bf'))` | `$2a$06$…` (bcrypt, 60 caracteres) |
+| Login del usuario creado por SQL | **200** — passlib/bcrypt acepta `$2a$` igual que `$2b$` |
+
+**Mejora al script (recomendada)**: una sola sentencia, sin el `INSERT` con PIN en claro seguido del
+`UPDATE`. Si el `UPDATE` no corre, el usuario queda con el PIN **en texto plano** y el login falla
+en silencio; en PAUTE quedaron así `fcalle` y `aaraujo` (ambas inactivas). Forma correcta en
+`docs/INSTALL.md` §6.4.
+
+> Nota: la extensión **no** la crea Alembic (las migraciones corren como el usuario de la app, que
+> no es superusuario). Queda documentada como paso de instalación (§3 de `INSTALL.md`).
+
+---
+
 ## 2026-12-01 — Celulares de facturación: apuntaban al puerto `5173` (dev), no a HTTPS
 
 **Síntoma**: desde los celulares de facturación “no carga” la página.
