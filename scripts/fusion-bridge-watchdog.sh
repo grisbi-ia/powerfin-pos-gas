@@ -7,10 +7,16 @@ set -u
 URL="http://127.0.0.1:8090/health"
 STATE="/run/fusion-bridge-watchdog.fail"
 
-if curl -fsS -m 10 "$URL" >/dev/null 2>&1; then
-    rm -f "$STATE"
-    exit 0
-fi
+# 200 = bridge OK y conectado al Fusion
+# 503 = bridge VIVO pero sin conexión al Synergy (DEGRADED) -> NO es un cuelgue
+# 000 = el JVM no responde (puerto abierto pero event loop muerto) -> sí es cuelgue
+code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$URL" 2>/dev/null || true)
+case "$code" in
+    200|503)
+        rm -f "$STATE"
+        exit 0
+        ;;
+esac
 
 n=$(cat "$STATE" 2>/dev/null || echo 0)
 n=$((n + 1))

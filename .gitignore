@@ -72,3 +72,9 @@ localhost.har
 
 # ── Datos de estaciones (secretos — nunca versionar) ───
 docs/estaciones/*/CREDENCIALES.md
+
+# ── Propuesta comercial (no versionada) ───────────────
+# Decisión 2026-12-02: el material comercial (brochure, precios, cotizador,
+# guiones) vive solo en la máquina de trabajo. No se versiona ni se documenta
+# en AGENTS.md.
+comercial/
