@@ -30,7 +30,23 @@ public class TemplateRenderer {
     private static final byte[] ALIGN_LEFT   = { ESC, 'a', 0x00 };
     private static final byte[] ALIGN_CENTER = { ESC, 'a', 0x01 };
     private static final byte[] FONT_SMALL  = { ESC, 'M', 1 };
-    private static final byte[] LINE_SPACING_0 = { ESC, '3', 0 };
+
+    /**
+     * Line pitch, in dots (203 dpi → 8 dots/mm). `ESC 3 n` sets it explicitly so
+     * every ESC/POS model prints the same.
+     *
+     * It used to be 0, which advanced only the glyph height: Font B is 17 dots
+     * tall, so consecutive lines touched. Faithful ESC/POS printers (3nStar
+     * RPT004) obeyed and the receipt was hard to read; tolerant clones ignored
+     * the command and looked fine — that is exactly why two printers behaved
+     * differently with the same bytes.
+     *
+     * 24 = 17 (glyph) + 7 dots of leading (~0.9 mm): readable without the paper
+     * cost of the printer default (30). Raise it here if more air is wanted —
+     * the whole template is affected.
+     */
+    private static final int LINE_SPACING_DOTS = 24;
+    private static final byte[] LINE_SPACING = { ESC, '3', LINE_SPACING_DOTS };
     private static final byte[] CUT_FULL    = { GS, 'V', 0x00 };
     private static final byte[] LF = { '\n' };
     private static final int COLUMNS = 50;
@@ -89,7 +105,7 @@ public class TemplateRenderer {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         String[] lines = template.split("\n");
 
-        try { out.write(FONT_SMALL); out.write(LINE_SPACING_0); } catch (IOException ignored) { }
+        try { out.write(FONT_SMALL); out.write(LINE_SPACING); } catch (IOException ignored) { }
 
         int i = 0;
         while (i < lines.length) {
@@ -314,7 +330,7 @@ public class TemplateRenderer {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         String[] lines = cashMovementTemplate().split("\n");
 
-        try { out.write(FONT_SMALL); out.write(LINE_SPACING_0); } catch (IOException ignored) { }
+        try { out.write(FONT_SMALL); out.write(LINE_SPACING); } catch (IOException ignored) { }
 
         boolean inReprintBlock = false;
         for (String line : lines) {
@@ -394,7 +410,7 @@ public class TemplateRenderer {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         String[] lines = shiftCloseTemplate().split("\n");
 
-        try { out.write(FONT_SMALL); out.write(LINE_SPACING_0); } catch (IOException ignored) { }
+        try { out.write(FONT_SMALL); out.write(LINE_SPACING); } catch (IOException ignored) { }
 
         for (String line : lines) {
             if (line.isBlank()) continue;

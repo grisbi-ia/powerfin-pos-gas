@@ -1,5 +1,29 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 Interlineado del ticket: 3nStar RPT004 imprimía ilegible (v0.45.2) — 2026-12-02
+
+**Síntoma**: en la impresora **3nStar RPT004** la letra del ticket salía muy chica y las líneas
+pegadas; el mismo ticket en otra impresora (clon tipo "Logic…") se veía legible.
+
+**Causa**: `TemplateRenderer` enviaba `ESC M 1` (**Font B**, 9×17 puntos) y **`ESC 3 0`**
+(interlineado **0**: avanza solo la altura del glifo). Era una decisión de la Fase 10b para ahorrar
+papel. El RPT004 es un emulador ESC/POS **fiel** (80 mm, 203 dpi, 576 puntos/línea) y obedece; los
+clones tolerantes ignoran Font B o recortan el interlineado a un mínimo, y por eso "se veían bien".
+Configurar la impresora no sirve: nuestros bytes fijan fuente e interlineado **después** de sus
+valores por defecto.
+
+**Decisión**: cambiar **solo el interlineado** (no la fuente). `ESC 3 24` → 17 del glifo + 7 puntos de
+aire (~0,9 mm). Costo: ~+40 % de alto de ticket respecto de 0 (para subir/bajar hay una sola
+constante, `LINE_SPACING_DOTS`; el default de fábrica suele ser 30). Aplica a los 3 documentos.
+
+**Verificación**: tests de bytes (FusionBridge **79**): el comando sale con 24 y ya no con 0, en
+ticket de combustible, movimiento de caja y cierre de turno. **Desplegado solo en Naranjal**; PAUTE
+queda intacto hasta su ventana.
+
+**Pendiente si aún se ve chico**: pasar a Font A (`ESC M 0`) obliga a bajar `COLUMNS` de 50 a 42–48
+(Font A da 48 columnas y las separadoras se envolverían), y conviene el perfil por impresora
+(`dispensers.printer_profile`) para no tocar código por modelo.
+
 ## 🆕 Crédito de sector público: ticket decía TARJETA + N° de despacho (v0.45.0) — 2026-12-02
 
 **Síntoma**: en Naranjal, una venta con **contrato público** (`NO_INDEFINIDO` → `PENDING_BULK_INVOICE`)

@@ -161,6 +161,44 @@ class ReceiptTemplateTest {
     }
 
     @Test
+    void render_setsAReadableLineSpacing() {
+        // ESC 3 n = line pitch in dots. It used to be 0 (glyph height only), so
+        // lines touched on printers that obey the command (3nStar RPT004).
+        byte[] receipt = renderer.render(minimalData());
+
+        assertTrue(containsSequence(receipt, new byte[] { 0x1B, '3', 24 }),
+                "Line spacing must be set to a readable pitch");
+        assertFalse(containsSequence(receipt, new byte[] { 0x1B, '3', 0 }),
+                "Zero line spacing must be gone");
+    }
+
+    @Test
+    void cashMovementAndShiftCloseUseTheSameLineSpacing() {
+        ReceiptBuilder.CashMovementData cash = new ReceiptBuilder.CashMovementData();
+        cash.locationName = "TEST";
+        cash.movementType = "INGRESO";
+        cash.amount = "10.00";
+        cash.date = "02/12/2026";
+        cash.time = "10:00";
+
+        byte[] cashReceipt = renderer.renderCashMovement(cash);
+        assertTrue(containsSequence(cashReceipt, new byte[] { 0x1B, '3', 24 }),
+                "Cash movement receipt must use the same line spacing");
+        assertFalse(containsSequence(cashReceipt, new byte[] { 0x1B, '3', 0 }));
+
+        ReceiptBuilder.ShiftCloseData close = new ReceiptBuilder.ShiftCloseData();
+        close.locationName = "TEST";
+        close.shiftId = "1";
+        close.userName = "cajero";
+        close.closedAt = "02/12/2026 16:00";
+
+        byte[] closeReceipt = renderer.renderShiftClose(close);
+        assertTrue(containsSequence(closeReceipt, new byte[] { 0x1B, '3', 24 }),
+                "Shift close receipt must use the same line spacing");
+        assertFalse(containsSequence(closeReceipt, new byte[] { 0x1B, '3', 0 }));
+    }
+
+    @Test
     void render_individualInvoice_claimsSriValidity() {
         ReceiptBuilder.FuelReceiptData data = minimalData();
         data.orderId = "OV-20261202161013-236";
