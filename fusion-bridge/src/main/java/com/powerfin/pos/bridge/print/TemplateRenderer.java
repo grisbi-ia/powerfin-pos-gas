@@ -136,6 +136,11 @@ public class TemplateRenderer {
                         data.priceWithoutSubsidy != null && !data.priceWithoutSubsidy.isEmpty(), out, data);
                 continue;
             }
+            if (line.contains("{#bulk}")) {
+                i = skipConditional(lines, i, "{#bulk}", "{/bulk}",
+                        data.bulkInvoice, out, data);
+                continue;
+            }
             if (line.contains("{#order}")) {
                 i = skipConditional(lines, i, "{#order}", "{/order}",
                         data.orderId != null && !data.orderId.isEmpty(), out, data);
@@ -671,8 +676,13 @@ CONTRATO: {{contract_code}}
 {#subsidy_amount}VALOR TOTAL SIN SUBSIDIO: $ {{amount}}
 AHORRO POR SUBSIDIO: $ {{subsidy_amount}}
 ---
-{/subsidy_amount}[CENTER]DOCUMENTO CON VALIDEZ TRIBUTARIA[/CENTER]
+{/subsidy_amount}
+{#invoice}[CENTER]DOCUMENTO CON VALIDEZ TRIBUTARIA[/CENTER]
 [CENTER]DESCARGA DE FACTURA EN: www.sri.com.ec[/CENTER]
+{/invoice}
+{#bulk}[CENTER]CREDITO SECTOR PUBLICO[/CENTER]
+[CENTER]SE FACTURA EN EL CONSOLIDADO DEL CONTRATO[/CENTER]
+{/bulk}
 [CENTER]POWERFIN GAS[/CENTER]
 [CENTER]GRACIAS POR SU COMPRA[/CENTER]
 .

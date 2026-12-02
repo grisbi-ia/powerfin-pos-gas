@@ -97,6 +97,8 @@ public class ReceiptBuilder {
         public String shiftId;
         public String cashierName;
         public String contractCode;
+        /** credit_status = PENDING_BULK_INVOICE: invoiced in the contract's bulk settlement. */
+        public boolean bulkInvoice;
 
         @SuppressWarnings("unchecked")
         public static FuelReceiptData fromMap(Map<String, Object> request) {
@@ -156,6 +158,9 @@ public class ReceiptBuilder {
                 d.shiftId = strParam(fuel, "shiftId");
                 d.cashierName = strParam(fuel, "cashierName");
                 d.contractCode = strParam(fuel, "contractCode");
+                // Public-sector credit: no individual invoice (goes in the bulk
+                // settlement), so the ticket must not claim SRI validity.
+                d.bulkInvoice = Boolean.TRUE.equals(fuel.get("isBulkInvoice"));
             }
 
             return d;

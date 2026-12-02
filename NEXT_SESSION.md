@@ -26,6 +26,15 @@ imprimía `FORMA DE PAGO: TARJETA CREDITO/DEBITO`, y el ticket **no tenía ning�
 **Decisión del usuario**: **no** tocar el backend (no se agregó validación de que el crédito público
 use el método de crédito). Los despachos de prueba se borran, no se corrigen.
 
+**Cola del ticket (v0.45.1)**: una venta de crédito público decía *"DOCUMENTO CON VALIDEZ TRIBUTARIA /
+DESCARGA DE FACTURA EN www.sri.com.ec"* aunque **no emite factura individual** (va en el consolidado).
+Ahora hay un condicional `{#bulk}`: si `isBulkInvoice` → imprime
+*"CREDITO SECTOR PUBLICO / SE FACTURA EN EL CONSOLIDADO DEL CONTRATO"* y **no** promete factura; si hay
+factura individual → la cola de siempre. **Bug de paso encontrado y corregido**: `{/subsidy_amount}`
+compartía línea con el bloque siguiente, y `skipConditional` lo arrastraba, así que
+*"DOCUMENTO CON VALIDEZ TRIBUTARIA"* **nunca** se imprimía (solo salía la línea de descarga del SRI);
+el subsidio casi nunca está presente. Regla: **cada etiqueta de cierre va sola en su línea**. FusionBridge **77** tests.
+
 **Deuda anotada (pregunta del usuario: «¿cada forma de pago nueva exige tocar fuentes?»)**: agregar
 un método **no** requiere código (el `sri_code` viaja desde la BD a Key49 y el POS lo lista desde
 `system_config`), **pero** hoy hay dos semánticas quemadas:

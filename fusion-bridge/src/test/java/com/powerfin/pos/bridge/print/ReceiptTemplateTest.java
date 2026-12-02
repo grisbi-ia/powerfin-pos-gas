@@ -161,6 +161,62 @@ class ReceiptTemplateTest {
     }
 
     @Test
+    void render_individualInvoice_claimsSriValidity() {
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.orderId = "OV-20261202161013-236";
+        data.invoiceId = "001-001-000000123";
+        data.bulkInvoice = false;
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("DOCUMENTO CON VALIDEZ TRIBUTARIA"));
+        assertTrue(text.contains("DESCARGA DE FACTURA EN"));
+        assertFalse(text.contains("CONSOLIDADO"),
+                "A normal sale must not talk about the bulk settlement");
+    }
+
+    @Test
+    void render_bulkInvoice_pointsToTheSettlementInsteadOfTheSri() {
+        // Public-sector credit: no individual invoice exists (it is invoiced in
+        // the contract's bulk settlement), so promising an SRI download would
+        // be a lie on the paper.
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.orderId = "OV-20261202161013-236";
+        data.invoiceId = null;
+        data.contractCode = "IC-CNT-2026- 006/RG6";
+        data.bulkInvoice = true;
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("SE FACTURA EN EL CONSOLIDADO DEL CONTRATO"));
+        assertFalse(text.contains("DOCUMENTO CON VALIDEZ TRIBUTARIA"));
+        assertFalse(text.contains("DESCARGA DE FACTURA EN"));
+        // The rest of the ticket is untouched
+        assertTrue(text.contains("DESPACHO: OV-20261202161013-236"));
+        assertTrue(text.contains("GRACIAS POR SU COMPRA"));
+        assertFalse(text.contains("{/bulk}"), "Conditional tags must never be printed");
+        assertFalse(text.contains("{#bulk}"), "Conditional tags must never be printed");
+    }
+
+    @Test
+    void render_subsidyBlockDoesNotSwallowTheNextBlock() {
+        // Regression: "{/subsidy_amount}" shared a line with the next block, so
+        // skipConditional swallowed it whenever there was no subsidy (the usual
+        // case) and "DOCUMENTO CON VALIDEZ TRIBUTARIA" never reached the paper.
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.invoiceId = "001-001-000000123";
+        data.subsidyAmount = null;
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("DOCUMENTO CON VALIDEZ TRIBUTARIA"),
+                "Tax-validity line must print even without subsidy");
+    }
+
+    @Test
     void saveAndLoadTemplate() throws IOException {
         String custom = "[CENTER][BOLD]MI GASOLINERA[/BOLD][/CENTER]\n[CUT]";
 
