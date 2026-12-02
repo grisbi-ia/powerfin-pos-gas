@@ -1,5 +1,41 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 Crédito de sector público: ticket decía TARJETA + N° de despacho (v0.45.0) — 2026-12-02
+
+**Síntoma**: en Naranjal, una venta con **contrato público** (`NO_INDEFINIDO` → `PENDING_BULK_INVOICE`)
+imprimía `FORMA DE PAGO: TARJETA CREDITO/DEBITO`, y el ticket **no tenía ningún número de despacho**.
+
+**Causa (dos capas)**:
+1. En `payment_methods` de Naranjal existían los 9 métodos de PAUTE, pero **`CREDITPU` (CREDITO
+   SERCOP) y `CREDITPR` (CREDITO DIRECTO) estaban inactivos**; el POS solo recibe los activos
+   (`config.py` filtra `is_active`), así que no había ningún método de crédito disponible.
+2. El POS resolvía el método del crédito público **por nombre**
+   (`m.name.includes('CREDITO')`), y *"TARJETA CREDITO/DEBITO"* hacía match → grababa `payment_method_id=4`
+   (evidencia: despachos 14, 16 y 18 de la placa `ABC123` en Naranjal).
+
+**Arreglo**:
+- Dato: `CREDITPU` activado en Naranjal.
+- POS: `publicCreditMethodId` se resuelve por **código exacto** (`CREDITPU`, respaldo `CREDITPR`);
+  **se eliminó el fallback por nombre**. Si no existe, queda 0 (no usa un método de caja).
+- Ticket: el renderer ahora soporta el condicional `{#order}` y la plantilla por defecto imprime
+  `DESPACHO: {{order_id}}` (el backend ya enviaba `fuelData.orderId`). El `{/order}` va **solo en su
+  línea**: `skipConditional` arrastra lo que comparta línea con el cierre y rompería el bloque
+  `{#invoice}` siguiente.
+- Tests: FusionBridge **74** (3 nuevos: muestra/oculta el despacho y no rompe la factura), POS **90**.
+
+**Decisión del usuario**: **no** tocar el backend (no se agregó validación de que el crédito público
+use el método de crédito). Los despachos de prueba se borran, no se corrigen.
+
+**Deuda anotada (pregunta del usuario: «¿cada forma de pago nueva exige tocar fuentes?»)**: agregar
+un método **no** requiere código (el `sri_code` viaja desde la BD a Key49 y el POS lo lista desde
+`system_config`), **pero** hoy hay dos semánticas quemadas:
+- **«efectivo = `payment_method_id == 1`»** en `shifts.py` (2), `cash.py` (2), `admin/reports.py` (2),
+  `admin/dashboard.py` (2) y en el POS (`SaleWizard` recibido/vuelto, 2 puntos). Un segundo método de
+  efectivo no se contaría y el vuelto no se calcularía.
+- **crédito por código** (`CREDITPU`/`CREDITPR`) en el POS.
+  Propuesta para otra fase: columna `is_cash` en `payment_methods` y `credit_contracts.payment_method_id`
+  (ya estaba en la lista de pendientes) → nada quemado en los fuentes.
+
 ## 🆕 Admin bloqueado por Vite (`Blocked request`) — v0.44.1 — 2026-12-02
 
 El Admin de Naranjal no abría por dominio: `admin/vite.config.ts` traía

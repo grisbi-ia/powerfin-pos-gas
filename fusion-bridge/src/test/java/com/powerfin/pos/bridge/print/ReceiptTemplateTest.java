@@ -96,6 +96,47 @@ class ReceiptTemplateTest {
     }
 
     @Test
+    void render_showsDispatchNumber_whenOrderIdPresent() {
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.orderId = "OV-20261202161013-236";
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("DESPACHO: OV-20261202161013-236"),
+                "The dispatch number must be printed so a ticket can be traced");
+    }
+
+    @Test
+    void render_hidesDispatchNumber_whenOrderIdAbsent() {
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.orderId = null;
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertFalse(text.contains("DESPACHO:"),
+                "Without an order id the line must disappear (no empty label)");
+        // The next conditional must still render normally
+        assertFalse(text.contains("{/order}"), "Conditional tags must never be printed");
+        assertFalse(text.contains("{#invoice}"), "Conditional tags must never be printed");
+    }
+
+    @Test
+    void render_orderBlockDoesNotBreakTheInvoiceBlock() {
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.orderId = "OV-20261202161013-236";
+        data.invoiceId = "001-001-000000123";
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("DESPACHO: OV-20261202161013-236"));
+        assertTrue(text.contains("001-001-000000123"));
+        assertFalse(text.contains("{/invoice}"), "Closing tag must not leak to paper");
+    }
+
+    @Test
     void render_conditionalInvoiceBlock_visibleWhenInvoicePresent() {
         ReceiptBuilder.FuelReceiptData data = minimalData();
         data.invoiceId = "001-001-000001234";

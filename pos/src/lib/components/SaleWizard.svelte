@@ -157,7 +157,14 @@
 	$: selectedPaymentMethod = paymentMethods.find(m => m.payment_method_id === paymentMethodId);
 	$: needsReference = selectedPaymentMethod?.requires_reference ?? false;
 	$: canConfirmPayment = isPublicSector ? true : (paymentMethodId !== 0 && (!needsReference || referenceCode.trim() !== ''));
-	$: publicCreditMethodId = paymentMethods.find(m => m.code && m.code.startsWith('CREDIT'))?.payment_method_id ?? paymentMethods.find(m => m.name && m.name.toUpperCase().includes('CREDITO'))?.payment_method_id ?? 0;
+	// Método de pago para el crédito de sector público, resuelto por CÓDIGO.
+	// `CREDITPU` = CREDITO SERCOP (contratos NO_INDEFINIDO). NUNCA por nombre:
+	// buscar "CREDITO" en el nombre hacía match con "TARJETA CREDITO/DEBITO" y
+	// la venta a crédito público quedaba grabada (e impresa) como tarjeta.
+	// Si no existe el método, queda 0 y el POS avisa — no usa uno de caja.
+	$: publicCreditMethodId = paymentMethods.find(m => m.code === 'CREDITPU')?.payment_method_id
+		?? paymentMethods.find(m => m.code === 'CREDITPR')?.payment_method_id
+		?? 0;
 
 	// Credit limit for selected product (used in presetValue step)
 	$: creditLimitForProduct = isPublicSector && selectedHose

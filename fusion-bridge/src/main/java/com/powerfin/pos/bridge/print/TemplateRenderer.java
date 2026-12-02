@@ -136,6 +136,11 @@ public class TemplateRenderer {
                         data.priceWithoutSubsidy != null && !data.priceWithoutSubsidy.isEmpty(), out, data);
                 continue;
             }
+            if (line.contains("{#order}")) {
+                i = skipConditional(lines, i, "{#order}", "{/order}",
+                        data.orderId != null && !data.orderId.isEmpty(), out, data);
+                continue;
+            }
             if (line.contains("{#credit}")) {
                 i = skipConditional(lines, i, "{#credit}", "{/credit}",
                         data.contractCode != null && !data.contractCode.isEmpty(), out, data);
@@ -625,6 +630,8 @@ CONCEPTO: {{observation}}
 [CENTER]{{fiscal_regime}}[/CENTER]
 ---
 FECHA Y HORA: {{date}}  {{time}}
+{#order}DESPACHO: {{order_id}}
+{/order}
 {#invoice}FACTURA: {{invoice_id}}
 CLAVE: {{invoice_auth}}
 AMBIENTE: {{sri_environment}}  EMISION: {{emission_type}}

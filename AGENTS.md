@@ -373,6 +373,14 @@ Ready for production integration with POS frontend.
       `powerfin-gas` sin la contraseña de PostgreSQL hardcodeada (lee `backend/.env`) y con
       soporte root/sin `sudo`; watchdog del bridge tratando **503 como DEGRADED** (no cuelgue;
       solo `000` cuenta); `psycopg2-binary` (driver sync de Alembic); volcado inicial de Naranjal.
+- [x] v0.45.0: **crédito de sector público: forma de pago correcta + N° de despacho en el ticket**.
+      El POS resolvía el método del crédito público por **nombre** (`includes('CREDITO')`), lo que
+      hacía match con *"TARJETA CREDITO/DEBITO"*: la venta quedaba grabada (y **impresa**) como
+      tarjeta. Ahora se resuelve por **código** (`CREDITPU` = CREDITO SERCOP, `CREDITPR` de respaldo)
+      y sin fallback por nombre. En Naranjal los métodos de crédito existían pero estaban
+      **inactivos** (el POS solo recibe `is_active`), por eso la venta caía en la tarjeta. El ticket
+      ahora imprime **`DESPACHO: {{order_id}}`** (condicional `{#order}` en `TemplateRenderer`; el
+      dato ya viajaba en `fuelData.orderId`). Tests: FusionBridge **74** (3 nuevos), POS **90**.
 - [x] v0.44.1: **hosts permitidos por los dev servers (Vite) sin editar código en el servidor**.
       El Admin de Naranjal devolvía *"Blocked request. This host is not allowed."* porque
       `admin/vite.config.ts` tenía la lista **hardcodeada con los hosts de PAUTE**. Ahora la lista =
