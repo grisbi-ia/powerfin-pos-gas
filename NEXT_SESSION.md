@@ -1,5 +1,50 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 📌 Resumen de la sesión 2026-12-02 (v0.43.0 → v0.45.5)
+
+**Todo lo de hoy está desplegado y verificado en NEOGUAYAS NARANJAL. PAUTE sigue en `v0.40.10`, intacto.**
+Última versión: **`v0.45.5`** · `main` y tags en `origin`.
+
+| Versión | Qué entró | Dónde |
+|---|---|---|
+| **v0.43.0** | **Clientes del exterior**: `PAS` (SRI 06) y `EXT` (SRI 08, genérico). Sin dígito verificador, **sin consulta a DATAGO** (`external_lookup_skipped`). Se eliminó el *fallback* silencioso a cédula en Key49 (`UnsupportedIdTypeError`). Migración `b7c8d9e0f1a2` (`persons.id_number` 13→20). | backend + POS |
+| **v0.44.0** | **Colores fijos por producto** en las tarjetas del POS (Eco verde · Diésel naranja · Súper beige). | POS |
+| **v0.44.1** | Admin bloqueado por Vite (*“Blocked request”*): `allowedHosts` por estación vía `VITE_ALLOWED_HOSTS` + acción nueva `estacion.sh <est> hosts`. | admin + scripts |
+| **v0.44.2** | Runbook de PAUTE reescrito para el salto real `v0.40.10 → v0.44.1` (+ preflight de `psycopg2`). | docs |
+| **v0.45.0** | Crédito de sector público: método por **código** (`CREDITPU`), no por nombre; ticket con **`DESPACHO: {{order_id}}`**. | POS + bridge |
+| **v0.45.1** | Cola del ticket: crédito público ya no promete factura del SRI → *“SE FACTURA EN EL CONSOLIDADO DEL CONTRATO”*. | bridge |
+| **v0.45.2→v0.45.3** | Interlineado: `ESC 3 0` → `ESC 3 24` (sin efecto) → **`ESC 2`** (default del equipo), que sí se obedece en la 3nStar RPT004. | bridge |
+| **v0.45.4** | Sin línea en blanco antes de las separadoras y sin líneas de relleno `.` en el bloque de firma. | bridge |
+| **v0.45.5** | `CAJERO` en las reimpresiones (`/shifts/{id}/dispatches` no devolvía `cashier_name`) + espacio real para la firma con `[FEED n]`. | backend + bridge |
+
+**Estado de las estaciones**
+
+| | Versión | Notas |
+|---|---|---|
+| **Naranjal** | `v0.45.5` | POS corre `npm run dev` (sin build) · impresoras en `192.168.0.21:9100` · `CREDITPU` activado · `key49_enabled=false` a propósito · `datago_enabled=false` |
+| **PAUTE** | `v0.40.10` | **sin tocar**. Ventana pendiente: ver `docs/ACTUALIZACION.md` (falta `ssh-copy-id` + filas `datago_*` + `psycopg2` en el venv) |
+
+**Pendientes para la próxima sesión (impresión)**
+
+- [ ] `PRECIO SIN SUBSIDIO` / `SUBSIDIO: $0.0000` se imprimen aunque no haya subsidio → hacerlos
+      condicionales (el motor ya soporta `{#price_without_subsidy}` / `{#subsidy_amount}`).
+- [ ] Los **7 `.` finales** ahora cuestan ~2 cm de papel con `ESC 2` → evaluar bajarlos a 4.
+- [ ] Ajustar el espacio de firma si hace falta (`[FEED 3]` → `[FEED 4/5]`).
+- [ ] Evaluar **perfil por impresora** (`dispensers.printer_profile`) para que cada modelo tenga su
+      fuente/interlineado sin tocar código (Font A quedó descartado por tamaño).
+
+**Otros pendientes vivos**
+
+- [ ] **PAUTE**: ventana de actualización (bloqueantes y orden en `docs/ACTUALIZACION.md`).
+- [ ] Facturación con `08` + DNI: **probar una venta real** cuando se habilite Key49 en Naranjal
+      (verificar antes que el tenant no esté en PRUEBAS).
+- [ ] `docs/KEY49-INTEGRATION-GUIDE.md` (guía vieja) quedó desfasada: manda `docs/key49/`.
+- [ ] Alta de cliente exige **email** también para EXT/PAS; Key49 solo pide el nombre → decidir.
+- [ ] `license_plate` (ANEXO 12) y `X-Idempotency-Key`: fase aparte, decisión ya tomada de no tocarlo.
+- [ ] Deuda de códigos quemados: «efectivo = `payment_method_id == 1`» en `shifts.py`, `cash.py`,
+      `admin/reports.py`, `admin/dashboard.py` y POS; propuesta: columna `is_cash` +
+      `credit_contracts.payment_method_id`.
+
 ## 🆕 Interlineado del ticket: 3nStar RPT004 imprimía ilegible (v0.45.2) — 2026-12-02
 
 **Síntoma**: en la impresora **3nStar RPT004** la letra del ticket salía muy chica y las líneas

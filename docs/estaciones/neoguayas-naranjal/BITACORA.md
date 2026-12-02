@@ -5,6 +5,39 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-02 — Deploy v0.43.0 → v0.45.5 y ajustes de impresión
+
+**Qué se desplegó** (backend + frontend + fusion, cada uno verificado con `powerfin-gas status` y
+`/health`, bridge reconectado a `192.168.0.20`):
+
+| Versión | Cambio |
+|---|---|
+| v0.43.0 | Clientes del exterior `PAS` (SRI 06) / `EXT` (SRI 08) — sin validación ni consulta externa. Migración `persons.id_number` 13→20 (head `b7c8d9e0f1a2`). |
+| v0.44.0 | Colores fijos por producto en las tarjetas del POS. |
+| v0.44.1 | Admin accesible por dominio (hosts de Vite por estación). |
+| v0.45.0 | Crédito público: forma de pago por **código** (`CREDITPU`) y `DESPACHO: <order_id>` en el ticket. |
+| v0.45.1 | Ticket de crédito público: “SE FACTURA EN EL CONSOLIDADO DEL CONTRATO” en vez de las líneas del SRI. |
+| v0.45.2–v0.45.3 | Interlineado legible: `ESC 3 n` **lo ignora** esta impresora; se usa `ESC 2` (default del equipo). |
+| v0.45.4 | Sin línea en blanco antes de las separadoras ni puntos de relleno en el bloque de firma. |
+| v0.45.5 | `CAJERO` en reimpresiones + 3 líneas de espacio para la firma (`[FEED 3]` = `ESC d 3`). |
+
+**Datos ajustados en la base**
+
+- `payment_methods`: se **activó `CREDITPU`** (CREDITO SERCOP). `CREDITPR` (CREDITO DIRECTO) sigue
+  inactivo. Sin esto el POS no veía ningún método de crédito y grababa/imprimía “TARJETA
+  CREDITO/DEBITO” en las ventas a contrato público.
+- `users`: se activaron `admin` (1), `desp1` (2) y `desp2` (3) para pruebas.
+- Los despachos de prueba de la placa `ABC123` (ids 14, 16, 18) se eliminan por decisión del usuario.
+
+**Cómo se diagnosticó el interlineado** (reutilizable): hoja de calibración de **bytes crudos** al
+puerto 9100 con 5 bloques etiquetados (`ESC 3 0`, `ESC 3 24`, `ESC 3 30`, `ESC 2`, Font A). Resultado:
+la RPT004 **ignora `ESC 3 n`** (los tres bloques salieron idénticos) y **obedece `ESC 2`**.
+
+**Verificación de despliegues sin gastar papel**: `POST /api/print` con `"preview": true` devuelve el
+texto renderizado (con los bytes de control) y **no requiere `printerIp`**.
+
+---
+
 ## 2026-12-02 — Admin bloqueado por Vite: `Blocked request. This host is not allowed`
 
 **Síntoma**: `https://neoguayas-naranjal.apx5.com:8443` (Admin) devolvía el texto de Vite
