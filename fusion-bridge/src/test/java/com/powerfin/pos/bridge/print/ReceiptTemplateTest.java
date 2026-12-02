@@ -200,6 +200,43 @@ class ReceiptTemplateTest {
     }
 
     @Test
+    void render_separatorsAreNotPrecededByABlankLine() {
+        // The renderer used to emit an extra LF before every dashed separator.
+        // With ESC 2 (default pitch) that doubled the gap above the dashes.
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertFalse(text.contains("\n\n"),
+                "No blank line anywhere: the template's blank lines are skipped and separators must not add one");
+    }
+
+    @Test
+    void render_creditSignatureBlockHasNoFillerDots() {
+        // The dots existed to fake vertical space when the line pitch was 0.
+        // With the printer's default spacing they are just noise on paper.
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.contractCode = "IC-CNT-2026- 006/RG6";
+
+        byte[] receipt = renderer.render(data);
+        String[] lines = new String(receipt, java.nio.charset.StandardCharsets.UTF_8).split("\n");
+
+        int firma = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].startsWith("FIRMA:")) { firma = i; break; }
+        }
+        assertTrue(firma > 0, "The credit block must still print the signature lines");
+
+        String next = lines[firma + 1].trim();
+        assertTrue(next.startsWith("RECIBIDO POR:"),
+                "No filler dot line between FIRMA and RECIBIDO POR (found: '" + next + "')");
+        assertTrue(lines[firma + 2].trim().startsWith("CEDULA:"),
+                "No filler dot line between RECIBIDO POR and CEDULA");
+        assertTrue(lines[firma + 3].trim().startsWith("CONTRATO:"));
+    }
+
+    @Test
     void render_individualInvoice_claimsSriValidity() {
         ReceiptBuilder.FuelReceiptData data = minimalData();
         data.orderId = "OV-20261202161013-236";

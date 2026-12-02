@@ -253,7 +253,9 @@ public class TemplateRenderer {
             boolean isBoldSep  = line.trim().matches("={3,}");
 
             if (isThinSep || isBoldSep) {
-                out.write(LF);
+                // No extra LF here: with ESC 2 (printer default pitch) the
+                // previous line's advance already leaves air; adding one more
+                // line doubled the gap between the text and the dashes.
                 if (isBoldSep) out.write(BOLD_ON);
                 out.write(repeat('-', COLUMNS));
                 if (isBoldSep) out.write(BOLD_OFF);
@@ -681,14 +683,8 @@ SUBTOTAL: $ {{subtotal}}
 ===
 FORMA DE PAGO: {{payment_method}}
 {#credit}---
-.
-.
-.
-.
 FIRMA: ____________________________
-.
 RECIBIDO POR: ______________________
-.
 CEDULA: ____________________________
 CONTRATO: {{contract_code}}
 {/credit}---

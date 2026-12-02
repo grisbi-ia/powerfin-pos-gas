@@ -24,6 +24,11 @@ Aplica a los 3 documentos.
 `ESC 3`, en ticket de combustible, movimiento de caja y cierre de turno. **Desplegado solo en Naranjal**; PAUTE
 queda intacto hasta su ventana.
 
+**Ajuste fino (v0.45.4)** tras ver el primer ticket real: se quitó la **línea en blanco antes de cada
+separadora** (con `ESC 2` el salto natural ya deja aire; antes se sumaban los dos) y se eliminaron las
+**líneas de relleno `.`** del bloque de firma (FIRMA / RECIBIDO POR / CEDULA), que existían para
+simular interlineado cuando el pitch era 0. Tests: FusionBridge **81**.
+
 **Pendiente si aún se ve chico**: pasar a Font A (`ESC M 0`) obliga a bajar `COLUMNS` de 50 a 42–48
 (Font A da 48 columnas y las separadoras se envolverían), y conviene el perfil por impresora
 (`dispensers.printer_profile`) para no tocar código por modelo.

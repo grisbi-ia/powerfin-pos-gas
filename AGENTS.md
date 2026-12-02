@@ -494,7 +494,10 @@ Ready for production integration with POS frontend.
   líneas de texto → letras montadas); `ESC 2` **sí se obedece** y es legible; Font A (`ESC M 0`)
   también se obedece pero la letra queda demasiado grande para el ticket. Por eso **no se impone
   un pitch**: se le pide al equipo el suyo (varía por modelo, ~30 puntos). Aplica a los 3
-  documentos (combustible, movimiento de caja, cierre de turno).
+  documentos (combustible, movimiento de caja, cierre de turno). **Sin línea en blanco antes de
+  las separadoras** (v0.45.4): con el pitch por defecto el salto natural ya deja aire y el `LF`
+  extra duplicaba el hueco. Las líneas de relleno `.` del bloque de firma también se quitaron: eran
+  para fingir aire cuando el interlineado era 0.
   ⚠️ **Cada etiqueta de cierre `{/xxx}` va sola en su línea**: `skipConditional` arrastra lo que
   comparta línea con el cierre (ya causó dos bugs: `{/subsidy_amount}` se tragaba
   `DOCUMENTO CON VALIDEZ TRIBUTARIA`).
