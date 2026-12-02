@@ -9,7 +9,13 @@
 	import type { PendingOrder } from '$lib/stores/pendingOrders';
 	import * as powerfin from '$lib/api/powerfin';
 	import * as bridge from '$lib/api/bridge';
-	import { normalizeIdNumber, validateIdentification, needsIdentification } from '$lib/utils/id-validation';
+	import IdTypeTabs from '$lib/components/IdTypeTabs.svelte';
+	import CustomerForm from '$lib/components/CustomerForm.svelte';
+	import {
+		normalizeIdNumber, validateIdentification, needsIdentification,
+		idNumberMaxLength, idNumberPlaceholder, idNumberInputMode, toIdType,
+		type IdType
+	} from '$lib/utils/id-validation';
 
 	const dispatch = createEventDispatcher();
 
@@ -47,7 +53,7 @@
 	$: unitAbbr = gradeUnit === 'GALONES' ? 'gal' : 'L';
 	let loading = false;
 	let error = '';
-	let idType: 'CED' | 'RUC' = 'CED';
+	let idType: IdType = 'CED';
 	let idNumber = '';
 	let idLookupError = '';
 	let idLookupWarning = '';  // provider (Sercobaco/SRI) unreachable → not verified
@@ -79,10 +85,12 @@
 	let autoReturnTimer: ReturnType<typeof setTimeout> | null = null;
 
 	// Change billing state (collect mode)
-	let changeBillingIdType: 'CED' | 'RUC' = 'CED';
+	let changeBillingIdType: IdType = 'CED';
 	let changeBillingIdNumber = '';
 	let changeBillingLoading = false;
 	let changeBillingError = '';
+	/** Lookup said "not found": offer inline registration instead of a dead end. */
+	let changeBillingCanRegister = false;
 	let saveBillingPreferential = false;
 
 	// Predefined vehicles (container sales)
@@ -106,7 +114,7 @@
 	// A customer whose recorded cédula/RUC was invalid has id_number = NULL
 	// (or an invalid legacy value). The dispatcher must ask for it again: the
 	// billing step is blocked until a valid number is stored.
-	let captureIdType: 'CED' | 'RUC' = 'CED';
+	let captureIdType: IdType = 'CED';
 	let captureIdNumber = '';
 	let captureError = '';
 	let captureSaving = false;
@@ -135,12 +143,14 @@
 	// Identification re-capture inside the "incomplete data" step: the recorded
 	// value was cleared (NULL) because it was invalid, so the dispatcher must be
 	// able to type it here. When a valid value already exists it stays read-only.
-	let incompleteIdType: 'CED' | 'RUC' = 'CED';
+	let incompleteIdType: IdType = 'CED';
 	let incompleteIdNumber = '';
 	$: incompleteIdError = incompleteIdNumber.length > 0 ? validateIdentification(incompleteIdType, incompleteIdNumber) : null;
 	$: incompleteIdValid = incompleteIdNumber.length > 0 && incompleteIdError === null;
 
-	$: regValid = regIdNumber.length > 0 && regName.trim().length > 0 && regEmail.trim().length > 0;
+	$: regIdError = regIdNumber.length > 0 ? validateIdentification(idType, regIdNumber) : null;
+	$: regValid = regIdNumber.length > 0 && regIdError === null
+		&& regName.trim().length > 0 && regEmail.trim().length > 0;
 
 	$: paymentMethods = $config?.payment_methods ?? [];
 	$: selectedPaymentMethod = paymentMethods.find(m => m.payment_method_id === paymentMethodId);
@@ -199,7 +209,7 @@
 		}
 		error = '';
 		handleIncompleteSubmit({
-			id_type: (owner.id_number ? owner.id_type : incompleteIdType) as 'CED' | 'RUC',
+			id_type: (owner.id_number ? owner.id_type : incompleteIdType) as IdType,
 			id_number: owner.id_number ?? normalizeIdNumber(incompleteIdNumber),
 			name: owner.name,
 			email: incompleteEmail || owner.email || '',
@@ -236,7 +246,7 @@
 			billingCustomer = null;  // Reset billing override on new plate search
 			if (!result.vehicle_found) { step = 'idLookup'; idLookupError = ''; idNumber = ''; idLookupFrom = 'plate'; }
 			else if (result.incomplete_fields.length > 0) {
-				incompleteIdType = (result.owner?.id_type as 'CED' | 'RUC') === 'RUC' ? 'RUC' : 'CED';
+				incompleteIdType = toIdType(result.owner?.id_type);
 				incompleteIdNumber = result.owner?.id_number ?? '';
 				incompleteEmail = result.owner?.email ?? '';
 				incompletePhone = result.owner?.phone ?? '';
@@ -335,7 +345,7 @@
 			person_id: owner?.person_id ?? billingPersonId ?? null,
 			name: owner?.name ?? ''
 		};
-		captureIdType = (owner?.id_type as 'CED' | 'RUC') === 'RUC' ? 'RUC' : 'CED';
+		captureIdType = toIdType(owner?.id_type);
 		captureIdNumber = '';
 		captureError = '';
 		step = 'captureId';
@@ -752,22 +762,45 @@
 	function startChangeBilling() {
 		changeBillingIdNumber = '';
 		changeBillingError = '';
+		changeBillingCanRegister = false;
 		step = 'changeBilling';
 	}
 
 	async function handleChangeBillingSearch() {
-		if (!changeBillingValid) { changeBillingError = changeBillingIdType === 'CED' ? 'La cédula debe tener 10 dígitos' : 'El RUC debe tener 13 dígitos'; return; }
+		if (!changeBillingValid) { changeBillingError = validateIdentification(changeBillingIdType, changeBillingIdNumber) ?? 'Identificación inválida'; return; }
 		changeBillingLoading = true;
 		changeBillingError = '';
+		changeBillingCanRegister = false;
 		try {
 			const result = await powerfin.lookupPerson(token(), changeBillingIdType, changeBillingIdNumber);
 			if (result.found && result.data) {
 				await applyBillingChange(result.data.id_number, result.data.name, result.data.person_id ?? null);
 			} else {
-				changeBillingError = 'Cliente no encontrado';
+				// Not found locally. For CED/RUC the registry was already asked, so the
+				// customer truly does not exist; for PAS/EXT there is no registry at all
+				// (external_lookup_skipped). In both cases the dispatcher can register
+				// them right here instead of hitting a dead end.
+				changeBillingError = result.warning ?? 'Cliente no encontrado';
+				changeBillingCanRegister = true;
 			}
 		} catch (err: any) {
 			changeBillingError = err?.message || 'Error al buscar';
+		} finally {
+			changeBillingLoading = false;
+		}
+	}
+
+	// Inline registration for the "cambiar facturación" step (collect mode):
+	// used when the customer is not in the local DB yet.
+	async function handleChangeBillingRegister(formData: CustomerFormData) {
+		changeBillingLoading = true;
+		changeBillingError = '';
+		try {
+			await powerfin.registerCustomer(token(), formData);
+			await applyBillingChange(formData.id_number, formData.name, null);
+			changeBillingCanRegister = false;
+		} catch (err: any) {
+			changeBillingError = err?.message || 'No se pudo registrar el cliente';
 		} finally {
 			changeBillingLoading = false;
 		}
@@ -1005,12 +1038,9 @@
 								<div class="text-xs text-gray-500 mt-1">{vehicleResult.owner.id_type}: {vehicleResult.owner.id_number}</div>
 							{:else}
 								<div class="text-xs text-red-600 mt-1 mb-2">Sin identificación registrada: ingrésela para poder facturar.</div>
-								<div class="flex gap-2 mb-2">
-									<button type="button" class="flex-1 py-2 rounded-lg text-sm font-medium {incompleteIdType === 'CED' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => { incompleteIdType = 'CED'; incompleteIdNumber = ''; error = ''; }}>Cédula</button>
-									<button type="button" class="flex-1 py-2 rounded-lg text-sm font-medium {incompleteIdType === 'RUC' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => { incompleteIdType = 'RUC'; incompleteIdNumber = ''; error = ''; }}>RUC</button>
-								</div>
-								<input type="text" inputmode="numeric" bind:value={incompleteIdNumber} maxlength={incompleteIdType === 'CED' ? 10 : 13}
-									placeholder={incompleteIdType === 'CED' ? '0912345678' : '1790012345001'}
+								<IdTypeTabs idType={incompleteIdType} on:select={(e) => { incompleteIdType = e.detail; incompleteIdNumber = ''; error = ''; }} />
+								<input type="text" inputmode={idNumberInputMode(incompleteIdType)} bind:value={incompleteIdNumber} maxlength={idNumberMaxLength(incompleteIdType)}
+									placeholder={idNumberPlaceholder(incompleteIdType)}
 									class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm focus:border-primary focus:outline-none {incompleteIdError ? 'border-red-300' : ''}" />
 								{#if incompleteIdError}<div class="text-red-500 text-xs mt-1">{incompleteIdError}</div>{/if}
 							{/if}
@@ -1047,13 +1077,10 @@
 						Pida al cliente{captureTarget?.name ? ' ' + captureTarget.name : ''} la cédula o el RUC y escríbala aquí. El número se valida antes de guardarlo.
 					</p>
 
-					<div class="flex gap-2 mb-3">
-						<button class="flex-1 py-2 rounded-lg text-sm font-medium {captureIdType === 'CED' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => { captureIdType = 'CED'; captureIdNumber = ''; captureError = ''; }}>Cédula</button>
-						<button class="flex-1 py-2 rounded-lg text-sm font-medium {captureIdType === 'RUC' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => { captureIdType = 'RUC'; captureIdNumber = ''; captureError = ''; }}>RUC</button>
-					</div>
+					<IdTypeTabs idType={captureIdType} on:select={(e) => { captureIdType = e.detail; captureIdNumber = ''; captureError = ''; }} />
 
-					<input type="text" inputmode="numeric" bind:value={captureIdNumber} maxlength={captureIdType === 'CED' ? 10 : 13}
-						placeholder={captureIdType === 'CED' ? '0912345678' : '1790012345001'}
+					<input type="text" inputmode={idNumberInputMode(captureIdType)} bind:value={captureIdNumber} maxlength={idNumberMaxLength(captureIdType)}
+						placeholder={idNumberPlaceholder(captureIdType)}
 						class="w-full rounded-xl border border-gray-200 px-4 py-3 mb-3 focus:border-primary focus:outline-none"
 						on:keydown={(e) => e.key === 'Enter' && submitCaptureId()} />
 
@@ -1084,13 +1111,10 @@
 					</div>
 
 					{#if idLookupMode === 'id'}
-						<!-- CED/RUC mode -->
-						<div class="flex gap-2 mb-3">
-							<button class="flex-1 py-2 rounded-lg text-sm font-medium {idType === 'CED' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => idType = 'CED'}>Cédula</button>
-							<button class="flex-1 py-2 rounded-lg text-sm font-medium {idType === 'RUC' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => idType = 'RUC'}>RUC</button>
-						</div>
-						<input type="text" inputmode="numeric" bind:value={idNumber} maxlength={idType === 'CED' ? 10 : 13}
-							placeholder={idType === 'CED' ? '0912345678' : '1790012345001'}
+						<!-- Document type tabs -->
+						<IdTypeTabs idType={idType} on:select={(e) => { idType = e.detail; idNumber = ''; idLookupError = ''; idLookupWarning = ''; }} />
+						<input type="text" inputmode={idNumberInputMode(idType)} bind:value={idNumber} maxlength={idNumberMaxLength(idType)}
+							placeholder={idNumberPlaceholder(idType)}
 							class="w-full rounded-xl border border-gray-200 px-4 py-3 focus:border-primary focus:outline-none {idError ? 'border-red-300' : ''}"
 							on:keydown={(e) => e.key === 'Enter' && handleIdLookup()} />
 						{#if idError}
@@ -1133,17 +1157,16 @@
 			{#if step === 'registration'}
 				<div class="card p-4 mb-4">
 					<h3 class="text-sm font-semibold text-gray-700 mb-3">Registrar nuevo cliente</h3>
-					<div class="flex gap-2 mb-3">
-						<button class="flex-1 py-2 rounded-lg text-sm font-medium {idType === 'CED' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => idType = 'CED'}>Cédula</button>
-						<button class="flex-1 py-2 rounded-lg text-sm font-medium {idType === 'RUC' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => idType = 'RUC'}>RUC</button>
-					</div>
+					<IdTypeTabs idType={idType} on:select={(e) => { idType = e.detail; regIdNumber = ''; }} />
 					{#if plate}<div class="bg-gray-50 rounded-xl p-3 mb-3 text-center"><span class="text-xs text-gray-500">Placa: </span><span class="font-mono font-bold text-gray-700">{plate}</span></div>{/if}
 					{#if regWarning}
 						<div class="bg-amber-50 border border-amber-300 rounded-xl p-3 mb-3 text-xs text-amber-700">
 							⚠ {regWarning}
 						</div>
 					{/if}
-					<input type="text" bind:value={regIdNumber} placeholder="Número de identificación" readonly class="w-full rounded-xl border border-gray-200 px-4 py-3 mb-2 bg-gray-50 text-gray-600 focus:outline-none text-sm" />
+					<input type="text" inputmode={idNumberInputMode(idType)} bind:value={regIdNumber} maxlength={idNumberMaxLength(idType)} placeholder={idNumberPlaceholder(idType)}
+						class="w-full rounded-xl border border-gray-200 px-4 py-3 mb-2 focus:border-primary focus:outline-none text-sm {regIdError ? 'border-red-300' : ''}" />
+					{#if regIdError}<div class="text-red-500 text-xs mb-2">{regIdError}</div>{/if}
 					<input type="text" bind:value={regName} placeholder="Nombre completo *" required class="w-full rounded-xl border border-gray-200 px-4 py-3 mb-2 focus:border-primary focus:outline-none text-sm" />
 					<input type="email" bind:value={regEmail} placeholder="Correo electrónico *" required class="w-full rounded-xl border border-gray-200 px-4 py-3 mb-2 focus:border-primary focus:outline-none text-sm" />
 					<input type="tel" bind:value={regPhone} placeholder="Teléfono" class="w-full rounded-xl border border-gray-200 px-4 py-3 mb-2 focus:border-primary focus:outline-none text-sm" />
@@ -1265,14 +1288,11 @@
 			{#if step === 'changeBilling'}
 				<div class="card p-4 mb-4">
 					<h3 class="text-sm font-semibold text-gray-700 mb-1">Cambiar facturación</h3>
-					<p class="text-xs text-gray-400 mb-3">La placa <span class="font-mono font-semibold">{collectOrder.plate || 'sin placa'}</span> no cambia. Busque a quién facturar por cédula o RUC.</p>
+					<p class="text-xs text-gray-400 mb-3">La placa <span class="font-mono font-semibold">{collectOrder.plate || 'sin placa'}</span> no cambia. Busque a quién facturar por cédula, RUC, pasaporte o documento del exterior.</p>
+					<IdTypeTabs idType={changeBillingIdType} on:select={(e) => { changeBillingIdType = e.detail; changeBillingIdNumber = ''; changeBillingError = ''; }} />
 					<div class="flex gap-2 mb-3">
-						<button class="flex-1 py-2 rounded-lg text-sm font-medium {changeBillingIdType === 'CED' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => changeBillingIdType = 'CED'}>Cédula</button>
-						<button class="flex-1 py-2 rounded-lg text-sm font-medium {changeBillingIdType === 'RUC' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}" on:click={() => changeBillingIdType = 'RUC'}>RUC</button>
-					</div>
-					<div class="flex gap-2 mb-3">
-						<input type="text" inputmode="numeric" bind:value={changeBillingIdNumber} maxlength={changeBillingIdType === 'CED' ? 10 : 13}
-							placeholder={changeBillingIdType === 'CED' ? '0912345678' : '1790012345001'}
+						<input type="text" inputmode={idNumberInputMode(changeBillingIdType)} bind:value={changeBillingIdNumber} maxlength={idNumberMaxLength(changeBillingIdType)}
+							placeholder={idNumberPlaceholder(changeBillingIdType)}
 							class="flex-1 rounded-xl border border-gray-200 px-4 py-3 focus:border-primary focus:outline-none"
 							on:keydown={(e) => e.key === 'Enter' && handleChangeBillingSearch()} />
 						<button class="touch-btn bg-primary text-white rounded-xl px-6 py-3 font-semibold disabled:opacity-50"
@@ -1282,6 +1302,17 @@
 					</div>
 					{#if changeBillingError}
 						<div class="bg-red-50 text-red-600 text-sm text-center rounded-lg py-2 mb-3">{changeBillingError}</div>
+					{/if}
+					{#if changeBillingCanRegister}
+						<CustomerForm
+							mode="registration"
+							plate={collectOrder.plate || ''}
+							initialIdType={changeBillingIdType}
+							initialIdNumber={changeBillingIdNumber}
+							onSubmit={handleChangeBillingRegister}
+							onCancel={() => { changeBillingCanRegister = false; changeBillingError = ''; }}
+							loading={changeBillingLoading}
+						/>
 					{/if}
 					<div class="mt-3">
 						<button class="touch-btn w-full bg-gray-100 text-gray-700 rounded-xl py-3 font-medium" on:click={cancelChangeBilling}>

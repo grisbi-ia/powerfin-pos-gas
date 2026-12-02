@@ -11,7 +11,11 @@
 	import type { VehicleResult, CustomerFormData, Customer, HoseConfig } from '$lib/api/types';
 	import * as powerfin from '$lib/api/powerfin';
 	import * as bridge from '$lib/api/bridge';
-	import { normalizeIdNumber, validateIdentification } from '$lib/utils/id-validation';
+	import IdTypeTabs from '$lib/components/IdTypeTabs.svelte';
+	import {
+		normalizeIdNumber, validateIdentification,
+		idNumberMaxLength, idNumberPlaceholder, idNumberInputMode, type IdType
+	} from '$lib/utils/id-validation';
 	import { auth } from '$lib/stores/auth';
 	import { pendingOrders } from '$lib/stores/pendingOrders';
 
@@ -43,7 +47,7 @@
 	let unitPrice = 1.500;
 	let idLookupError = '';
 	let idLookupWarning = '';
-	let idType: 'CED' | 'RUC' = 'CED';
+	let idType: IdType = 'CED';
 	let idNumber = '';
 
 	// Check-digit validation (see $lib/utils/id-validation). Length alone is not
@@ -339,24 +343,7 @@
 
 			<div class="mb-3">
 				<label class="block text-xs text-gray-500 mb-1">Tipo de ID</label>
-				<div class="flex gap-2">
-					<button
-						type="button"
-						class="flex-1 py-2 rounded-lg text-sm font-medium transition-colors
-						{idType === 'CED' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}"
-						on:click={() => idType = 'CED'}
-					>
-						Cédula
-					</button>
-					<button
-						type="button"
-						class="flex-1 py-2 rounded-lg text-sm font-medium transition-colors
-						{idType === 'RUC' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}"
-						on:click={() => idType = 'RUC'}
-					>
-						RUC
-					</button>
-				</div>
+				<IdTypeTabs {idType} on:select={(e) => { idType = e.detail; idNumber = ''; }} />
 			</div>
 
 			<div class="mb-4">
@@ -364,13 +351,13 @@
 				<input
 					id="id-lookup"
 					type="text"
-					inputmode="numeric"
+					inputmode={idNumberInputMode(idType)}
 					bind:value={idNumber}
-					maxlength={idType === 'CED' ? 10 : 13}
+					maxlength={idNumberMaxLength(idType)}
 					on:keydown={(e) => e.key === 'Enter' && handleIdLookup()}
 					class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm
 						focus:border-primary focus:outline-none"
-					placeholder={idType === 'CED' ? '0912345678' : '1790012345001'}
+					placeholder={idNumberPlaceholder(idType)}
 				/>
 				{#if idError}
 					<div class="text-red-500 text-xs mt-1">{idError}</div>

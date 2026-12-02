@@ -195,9 +195,12 @@ Búsqueda por placa del vehículo. Devuelve datos del vehículo + propietario pa
 
 ---
 
-### GET /api/pos/customers/by-id?id_type={CED|RUC}&id_number={id}
+### GET /api/pos/customers/by-id?id_type={CED|RUC|PAS|EXT}&id_number={id}
 
-Busca datos de un cliente por identificación (cédula o RUC).
+Busca datos de un cliente por identificación. Cuatro tipos: `CED` (cédula, 10 díg.),
+`RUC` (13 díg.), `PAS` (pasaporte, 3-20 alfanum.) y `EXT` (documento del exterior —
+DNI de Perú, CPF de Brasil, RUC extranjero — 1-20 alfanum.). Solo CED y RUC se validan
+con dígito verificador/registro; PAS y EXT son solo formato.
 
 ```json
 // Request: GET /api/pos/customers/by-id?id_type=CED&id_number=0912345678

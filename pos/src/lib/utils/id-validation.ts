@@ -1,5 +1,5 @@
 /**
- * Ecuadorian identification validation (cédula / RUC) — offline mirror.
+ * Identification validation — offline mirror.
  *
  * MUST stay in sync with `pos_backend/app/services/id_validation.py`, which is
  * the authority (the backend validates again before storing anything).
@@ -15,12 +15,64 @@
  *    check digit is NOT enforced because the SRI registry contains RUCs that
  *    fail it (e.g. CLICK SOLUCIONES S.A.S. 1793200847001 invoices normally).
  *    Existence is confirmed by the backend against the SRI registry.
+ *  - PAS (pasaporte, SRI 06) / EXT (documento del exterior, SRI 08): FORMAT
+ *    ONLY. No check digit exists and there is no registry to query; Key49
+ *    confirms the SRI only checks the length (3–20 for 06, 1–20 for 08).
+ *    `EXT` is deliberately generic (DNI de Perú, CPF de Brasil, RUC extranjero,
+ *    …) so the screen shows four tabs instead of one per country.
  */
 
-export type IdType = 'CED' | 'RUC';
+export type IdType = 'CED' | 'RUC' | 'PAS' | 'EXT';
+
+export const ID_TYPES: IdType[] = ['CED', 'RUC', 'PAS', 'EXT'];
+
+/** Short labels for the tab row (four buttons must fit a 10" touch screen). */
+export const ID_TYPE_LABELS: Record<IdType, string> = {
+	CED: 'Cédula',
+	RUC: 'RUC',
+	PAS: 'PAS',
+	EXT: 'EXT'
+};
 
 export const CEDULA_LENGTH = 10;
 export const RUC_LENGTH = 13;
+export const PASAPORTE_MIN_LENGTH = 3;
+export const FOREIGN_MAX_LENGTH = 20;
+
+/** Max length of the number input for each type (SRI/Key49 limits). */
+export function idNumberMaxLength(idType: IdType): number {
+	if (idType === 'CED') return CEDULA_LENGTH;
+	if (idType === 'RUC') return RUC_LENGTH;
+	return FOREIGN_MAX_LENGTH;
+}
+
+export function idNumberPlaceholder(idType: IdType): string {
+	switch (idType) {
+		case 'CED':
+			return '0912345678';
+		case 'RUC':
+			return '1790012345001';
+		case 'PAS':
+			return 'AB1234567';
+		default:
+			return '12345678';
+	}
+}
+
+/** Numeric keypad for Ecuadorian documents, free text for foreign ones. */
+export function idNumberInputMode(idType: IdType): 'numeric' | 'text' {
+	return idType === 'CED' || idType === 'RUC' ? 'numeric' : 'text';
+}
+
+/**
+ * True when the name can be fetched from a registry (Sercobaco / SRI). For
+ * passports and foreign documents there is nothing to query: the dispatcher
+ * types the data by hand, and the backend answers `external_lookup_skipped`.
+ */
+export function requiresExternalLookup(idType: IdType | string | null | undefined): boolean {
+	const type = (idType ?? '').trim().toUpperCase();
+	return type === 'CED' || type === 'RUC';
+}
 
 /** 01-24 provinces + 30 (exterior / issued abroad). */
 const VALID_PROVINCES = new Set([
@@ -88,15 +140,47 @@ export function validateRuc(value: string | null | undefined): string | null {
 	return null;
 }
 
+/** Returns a user-facing error, or null when the passport is usable. */
+export function validatePasaporte(value: string | null | undefined): string | null {
+	const id = normalizeIdNumber(value);
+
+	if (!id) return 'Ingrese el número de pasaporte.';
+	if (!/^[A-Za-z0-9]+$/.test(id)) return 'El pasaporte debe contener solo letras y números.';
+	if (id.length < PASAPORTE_MIN_LENGTH || id.length > FOREIGN_MAX_LENGTH)
+		return `El pasaporte debe tener entre ${PASAPORTE_MIN_LENGTH} y ${FOREIGN_MAX_LENGTH} caracteres.`;
+	return null;
+}
+
+/** Returns a user-facing error, or null for a foreign document (SRI 08). */
+export function validateExt(value: string | null | undefined): string | null {
+	const id = normalizeIdNumber(value);
+
+	if (!id) return 'Ingrese el número del documento del exterior.';
+	if (!/^[A-Za-z0-9]+$/.test(id))
+		return 'El documento del exterior debe contener solo letras y números.';
+	if (id.length > FOREIGN_MAX_LENGTH)
+		return `El documento del exterior no puede tener más de ${FOREIGN_MAX_LENGTH} caracteres.`;
+	return null;
+}
+
 /** Returns a user-facing error, or null when the identification is valid. */
 export function validateIdentification(
 	idType: string | null | undefined,
 	value: string | null | undefined
 ): string | null {
 	const type = (idType ?? '').trim().toUpperCase();
-	if (type !== 'CED' && type !== 'RUC')
-		return 'Tipo de identificación no soportado. Use CED (cédula) o RUC.';
-	return type === 'CED' ? validateCedula(value) : validateRuc(value);
+	switch (type) {
+		case 'CED':
+			return validateCedula(value);
+		case 'RUC':
+			return validateRuc(value);
+		case 'PAS':
+			return validatePasaporte(value);
+		case 'EXT':
+			return validateExt(value);
+		default:
+			return 'Tipo de identificación no soportado. Use CED (cédula), RUC, PAS (pasaporte) o EXT (documento del exterior).';
+	}
 }
 
 export function isValidIdentification(
@@ -118,4 +202,10 @@ export function needsIdentification(person: {
 	if (!person) return true;
 	if (!person.id_number) return true;
 	return !isValidIdentification(person.id_type, person.id_number);
+}
+
+/** Coerce a stored `id_type` into a known tab, defaulting to CED. */
+export function toIdType(value: string | null | undefined): IdType {
+	const type = (value ?? '').trim().toUpperCase();
+	return ID_TYPES.includes(type as IdType) ? (type as IdType) : 'CED';
 }

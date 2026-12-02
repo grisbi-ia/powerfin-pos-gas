@@ -1,5 +1,68 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 Clientes del exterior: tipos PAS y EXT (v0.43.0) — 2026-12-02
+
+**Pedido**: en NARANJAL hay muchos clientes de Perú con **DNI** (sin cédula ni RUC). El
+DNI **no se valida** ni se consulta el API externo, pero sí hay que capturar nombre,
+dirección, correo y teléfono.
+
+**Decisión**: dos tipos genéricos, cuatro pestañas en el POS — **Cédula · RUC · PAS · EXT**.
+`EXT` es el cajón único para todo documento extranjero que no sea pasaporte (DNI de
+Perú/RENIEC, CPF de Brasil, RUC extranjero), así no se gana una pestaña por país.
+
+| `id_type` | Validación local | Consulta externa | Código SRI |
+|---|---|---|---|
+| `CED` | módulo 10 | Sercobaco | `05` |
+| `RUC` | estructura + registro | SRI | `04` |
+| `PAS` | solo formato 3-20 alfanum. | **no** | `06` |
+| `EXT` | solo formato 1-20 alfanum. | **no** | `08` |
+
+**Lo que se hizo**
+
+- `id_validation.py` + espejo `id-validation.ts`: `pasaporte_error()` / `ext_error()`
+  (sin dígito verificador: Key49 confirmó que el SRI solo mira longitud) y
+  `requires_external_lookup()` (solo CED/RUC).
+- `persons/lookup`: para PAS/EXT responde `found:false` +
+  **`external_lookup_skipped: true`** con aviso explícito, **sin ninguna petición**. Es
+  distinto de `external_lookup_disabled` (config) y de `external_lookup_failed` (caída).
+- `key49_service`: `ID_TYPE_MAP` ahora es `CED→05, RUC→04, PAS→06, EXT→08` y se eliminó el
+  **fallback silencioso a `05`**: un tipo desconocido lanza `UnsupportedIdTypeError`, el
+  despacho queda `sri_status='FAILED'` con mensaje accionable y **no se envía nada**. Ese
+  fallback era el que perdía facturas (Key49 responde *Invalid identification for type 05*).
+- POS: componente `IdTypeTabs` con las 4 pestañas, reusado en las 4 pantallas (búsqueda,
+  registro, re-captura, cambio de titular) + validación en vivo y `maxlength` por tipo.
+  En «Cambiar facturación» (modo cobro) si el cliente no existe ahora se puede
+  **registrar en línea** en vez de quedar en un callejón sin salida.
+- Migración `b7c8d9e0f1a2`: `persons.id_number` 13 → **20** caracteres (pasaportes y
+  documentos del exterior). `id_type` sigue en `varchar(5)`; el downgrade se niega si hay
+  filas de más de 13 caracteres (no trunca en silencio).
+- Tests: backend **644** (15 nuevos en `test_foreign_identification.py`, 6 en
+  `test_id_validation.py`), POS **85** vitest, `svelte-check` 0 errores.
+
+**Fuera de alcance por decisión del 2026-12-02** (no reabrir sin pedido explícito)
+
+- **`license_plate`** (tag `<placa>` del ANEXO 12): se sigue mandando la placa solo en
+  `additional_info.placa`. La guía nueva de Key49 dice que eso **no cumple** el requisito
+  del SRI en facturas de combustible — el usuario revisará la normativa antes de
+  implementarlo.
+- **`ZZZ9999`**: no se toca código. Se creará un vehículo con esa placa y el despachador
+  cambia el titular de facturación con la cédula del cliente real.
+- **`X-Idempotency-Key`**: hoy la clave incluye un `timestamp`, así que la idempotencia de
+  Key49 no protege; nos cubre el `409 DUPLICATE_DOCUMENT` (que ya linkea el documento
+  existente). Deuda anotada, sin cambios.
+- **Factura global del sector público y notas de crédito**: quedan en manos del
+  Powerfin ERP (cada ente público tiene sus reglas).
+
+**Pendiente de esta misma tanda**
+
+- [ ] Probar una factura real con `08` + DNI en el ambiente correcto (⚠️ verificar que el
+  tenant de Key49 **no** esté en PRUEBAS — pasó el 2026-11-30 con el error SRI 35).
+- [ ] `docs/KEY49-INTEGRATION-GUIDE.md` (la guía vieja) quedó desfasada: no conoce `08` ni
+  `license_plate`. La fuente autoritativa es **`docs/key49/`**. Marcar la vieja como
+  obsoleta o eliminarla.
+- [ ] El alta de cliente en el POS exige **correo** también para EXT/PAS; Key49 no lo exige
+  (solo el nombre). Decidir si se relaja.
+
 ## 🆕 DATAGO parametrizado + firewall LAN + pgcrypto en NARANJAL — 2026-12-01 (v0.41.0)
 
 **Consulta de identidad (Sercobaco/SRI) fuera del código**
@@ -619,7 +682,9 @@ Notas del procedimiento:
 
 - ~~**Reintento automático** de `PENDING` sin `key49_invoice_id` ...~~ → ✅ **RESUELTO (v0.39.0)**:
   loop `run_sri_retry_loop` + regeneración de clave al cruzar medianoche + cutoff configurable.
-- **Extranjeros sin cédula ni RUC**: decidir Pasaporte (SRI 06) vs Consumidor Final (07).
+- ~~**Extranjeros sin cédula ni RUC**: decidir Pasaporte (SRI 06) vs Consumidor Final (07).~~ →
+  ✅ **RESUELTO (v0.43.0)**: tipos `PAS` (06) y `EXT` (08), sin consulta externa. Ver el
+  bloque del 2026-12-02 al inicio de este archivo.
 - Tabla de auditoría `dispatch_billing_changes` (hoy `person_id` se sobreescribe y el cliente
   original se pierde; el rastro queda en los CSV de respaldo).
 - ~~**RUC TEMPORAL para migración al ERP (limpiar después):** `person_id` **10404** ...~~ →
@@ -785,7 +850,11 @@ Además hay **140 despachos de GAD PAUTE** que van por **factura global**, no po
 
 ---
 
-### 🔴 PENDIENTE PRÓXIMA SESIÓN — Extranjeros sin cédula ni RUC (no tienen dónde pasar)
+### ✅ RESUELTO (v0.43.0, 2026-12-02) — Extranjeros sin cédula ni RUC
+
+> Se implementaron **PAS** (SRI 06) y **EXT** (SRI 08, genérico para cualquier documento
+> extranjero que no sea pasaporte). No se valida el número y no se consulta el registro.
+> Detalle al inicio del archivo. Lo que sigue es el análisis original del 2026-09-13.
 
 **Descubierto el 2026-09-13 al revisar el caso de los 198 IDs inválidos.** El bloqueo de
 identificación (v0.38.0) deja a un extranjero **sin ningún documento ecuatoriano** sin

@@ -22,6 +22,9 @@ from app.services.id_validation import (
     is_valid_ruc,
     needs_registry_check,
     normalize_id_number,
+    ext_error,
+    pasaporte_error,
+    requires_external_lookup,
     ruc_error,
     validate_identification,
 )
@@ -176,8 +179,62 @@ class TestValidateIdentification:
 
     def test_unsupported_type(self):
         assert "no soportado" in validate_identification("PASAPORTE", "123")
+        assert "no soportado" in validate_identification("DNI", "12345678")
+
+    def test_dispatches_foreign_types(self):
+        assert validate_identification("PAS", "AB1234567") is None
+        assert validate_identification("EXT", "12345678") is None
+        assert validate_identification("ext", "20123456789") is None
+        assert validate_identification("PAS", "AB#123") is not None
 
     def test_registry_check_only_for_ruc(self):
         assert needs_registry_check("RUC", "0100086875001") is True
         assert needs_registry_check("CED", "0101644193") is False
         assert needs_registry_check("ced", "0101644193") is False
+
+
+class TestForeignDocuments:
+    """PAS (SRI 06) and EXT (SRI 08): format only, never a check digit.
+
+    Key49 confirms the SRI validates just the length (3-20 for 06, 1-20 for 08)
+    and never looks up the content. Over-validating here would reject real
+    foreign documents, exactly as it did with RUCs and naturalised cédulas.
+    """
+
+    def test_pasaporte_accepts_3_to_20_alphanumeric(self):
+        assert pasaporte_error("AB1234567") is None
+        assert pasaporte_error("ABC") is None
+        assert pasaporte_error("A" * 20) is None
+        # normalize_id_number strips separators before the check
+        assert pasaporte_error("ab 123-456") is None
+
+    def test_pasaporte_rejects_empty_symbols_and_length(self):
+        assert pasaporte_error("") == "Ingrese el número de pasaporte."
+        assert pasaporte_error(None) == "Ingrese el número de pasaporte."
+        assert "letras y números" in pasaporte_error("AB#123")
+        assert "entre 3 y 20" in pasaporte_error("AB")
+        assert "entre 3 y 20" in pasaporte_error("A" * 21)
+
+    def test_ext_accepts_1_to_20_alphanumeric(self):
+        assert ext_error("12345678") is None            # DNI Peru (8)
+        assert ext_error("20123456789") is None         # RUC Peru (11)
+        assert ext_error("12345678901") is None         # CPF Brasil (11)
+        assert ext_error("A" * 20) is None
+        # Leading zeros must survive: they are part of the document
+        assert normalize_id_number("01234567") == "01234567"
+
+    def test_ext_rejects_empty_symbols_and_too_long(self):
+        assert ext_error("") == "Ingrese el número del documento del exterior."
+        assert ext_error(None) == "Ingrese el número del documento del exterior."
+        assert "letras y números" in ext_error("ABC$123")
+        assert "no puede tener más de 20" in ext_error("A" * 21)
+
+    def test_only_ecuadorian_documents_have_a_registry(self):
+        assert requires_external_lookup("CED") is True
+        assert requires_external_lookup("ced") is True
+        assert requires_external_lookup("RUC") is True
+        assert requires_external_lookup("PAS") is False
+        assert requires_external_lookup("EXT") is False
+        assert requires_external_lookup(None) is False
+        # The SRI registry check is RUC-only, unchanged
+        assert needs_registry_check("EXT", "12345678") is False

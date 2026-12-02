@@ -9,7 +9,11 @@ from app.database import get_db
 from app.models import Person, Vehicle
 from app.models.user import User
 from app.schemas import UpdatePersonRequest
-from app.services.id_validation import normalize_id_number, validate_identification
+from app.services.id_validation import (
+    normalize_id_number,
+    requires_external_lookup,
+    validate_identification,
+)
 from app.services.identity_service import (
     IdentityDisabledError,
     IdentityLookupError,
@@ -22,7 +26,7 @@ router = APIRouter(prefix="/api/pos/persons", tags=["persons"])
 
 @router.get("/lookup")
 async def person_lookup(
-    id_type: str = Query(..., description="CED or RUC"),
+    id_type: str = Query(..., description="CED, RUC, PAS or EXT"),
     id_number: str = Query(..., description="Identification number"),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_current_user),
@@ -101,6 +105,22 @@ async def person_lookup(
     # ═══════════════════════════════════════════════
     # Step 2: Try external identity API
     # ═══════════════════════════════════════════════
+    if not requires_external_lookup(id_type):
+        # Passport / foreign document: there is no registry to ask. This is not
+        # an outage and not a "not found" — asking DATAGO would produce a fake
+        # provider error. The dispatcher types the data by hand.
+        return {
+            "found": False,
+            "local": False,
+            "source": None,
+            "data": None,
+            "external_lookup_skipped": True,
+            "warning": (
+                "Documento del exterior (pasaporte u otro): no existe consulta "
+                "automática. Registre los datos del cliente manualmente."
+            ),
+        }
+
     try:
         external = await lookup_person(db, id_type, id_number)
     except IdentityNotFoundError as e:

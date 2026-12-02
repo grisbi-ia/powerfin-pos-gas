@@ -4,8 +4,14 @@ import {
 	validateCedula,
 	validateRuc,
 	validateIdentification,
+	validatePasaporte,
+	validateExt,
 	isValidIdentification,
-	needsIdentification
+	needsIdentification,
+	requiresExternalLookup,
+	toIdType,
+	idNumberMaxLength,
+	type IdType
 } from './id-validation';
 
 // Real identifications from production (same vectors as the backend suite).
@@ -96,6 +102,78 @@ describe('validateIdentification', () => {
 
 	it('rejects an unsupported type', () => {
 		expect(validateIdentification('PASAPORTE', '123')).toContain('no soportado');
+	});
+
+	it('accepts PAS and EXT (format only, no check digit)', () => {
+		expect(validateIdentification('PAS', 'AB1234567')).toBeNull();
+		expect(validateIdentification('EXT', '12345678')).toBeNull();
+		expect(validateIdentification('ext', '20123456789')).toBeNull(); // RUC Peru
+		expect(validateIdentification('EXT', '0123456789')).toBeNull(); // leading zero kept
+	});
+});
+
+// Foreign documents: no check digit, no registry. These must never be confused
+// with an Ecuadorian document (Key49 maps PAS→06 and EXT→08).
+describe('validatePasaporte', () => {
+	it('accepts 3-20 alphanumeric characters', () => {
+		expect(validatePasaporte('AB1234567')).toBeNull();
+		expect(validatePasaporte('ab1234567')).toBeNull();
+		expect(validatePasaporte('ABC')).toBeNull();
+		expect(validatePasaporte('A'.repeat(20))).toBeNull();
+	});
+
+	it('rejects empty, symbols, too short and too long', () => {
+		expect(validatePasaporte('')).toBe('Ingrese el número de pasaporte.');
+		expect(validatePasaporte(null)).toBe('Ingrese el número de pasaporte.');
+		// normalizeIdNumber strips spaces/dashes first, so only real symbols fail
+		expect(validatePasaporte('AB#123')).toContain('letras y números');
+		expect(validatePasaporte('AB')).toContain('entre 3 y 20');
+		expect(validatePasaporte('A'.repeat(21))).toContain('entre 3 y 20');
+	});
+});
+
+describe('validateExt', () => {
+	it('accepts 1-20 alphanumeric characters', () => {
+		expect(validateExt('12345678')).toBeNull(); // DNI Peru
+		expect(validateExt('20123456789')).toBeNull(); // RUC Peru
+		expect(validateExt('12345678901')).toBeNull(); // CPF Brasil
+		expect(validateExt('A'.repeat(20))).toBeNull();
+	});
+
+	it('rejects empty, symbols and more than 20 characters', () => {
+		expect(validateExt('')).toBe('Ingrese el número del documento del exterior.');
+		expect(validateExt(null)).toBe('Ingrese el número del documento del exterior.');
+		expect(validateExt('ABC$123')).toContain('letras y números');
+		expect(validateExt('A'.repeat(21))).toContain('no puede tener más de 20');
+	});
+});
+
+describe('requiresExternalLookup', () => {
+	it('only Ecuadorian documents can be looked up', () => {
+		expect(requiresExternalLookup('CED')).toBe(true);
+		expect(requiresExternalLookup('RUC')).toBe(true);
+		expect(requiresExternalLookup('PAS')).toBe(false);
+		expect(requiresExternalLookup('EXT')).toBe(false);
+		expect(requiresExternalLookup(null)).toBe(false);
+	});
+});
+
+describe('toIdType', () => {
+	it('maps stored values to a known tab, defaulting to CED', () => {
+		expect(toIdType('EXT')).toBe('EXT');
+		expect(toIdType('pas')).toBe('PAS');
+		expect(toIdType('RUC')).toBe('RUC');
+		expect(toIdType(null)).toBe('CED');
+		expect(toIdType('DNI')).toBe('CED');
+	});
+});
+
+describe('idNumberMaxLength', () => {
+	it('follows the SRI limits', () => {
+		expect(idNumberMaxLength('CED' as IdType)).toBe(10);
+		expect(idNumberMaxLength('RUC' as IdType)).toBe(13);
+		expect(idNumberMaxLength('PAS' as IdType)).toBe(20);
+		expect(idNumberMaxLength('EXT' as IdType)).toBe(20);
 	});
 });
 

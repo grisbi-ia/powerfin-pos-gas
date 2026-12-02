@@ -7,6 +7,7 @@ import type {
 	CashMovement, CashTransfer, OnlineUser, ShiftCashSummary,
 	CreateCashMovementRequest, CreateTransferRequest
 } from './types';
+import type { IdType } from '$lib/utils/id-validation';
 import { SAFE_VAULT_USER_ID, SAFE_VAULT_ROLE } from './types';
 import type { PredefinedVehicle } from './types';
 
@@ -465,7 +466,7 @@ export async function updatePerson(
 		email?: string;
 		phone?: string;
 		address?: string;
-		id_type?: 'CED' | 'RUC';
+		id_type?: IdType;
 		id_number?: string;
 	}
 ): Promise<void> {
@@ -485,7 +486,7 @@ export async function updatePerson(
 
 export async function getCustomerById(
 	_token: string,
-	idType: 'CED' | 'RUC',
+	idType: IdType,
 	idNumber: string,
 	_updateBilling = false
 ): Promise<Customer | null> {

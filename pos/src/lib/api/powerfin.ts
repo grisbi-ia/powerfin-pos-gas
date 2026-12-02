@@ -1,5 +1,6 @@
 import * as mock from './powerfin.mock';
 import { USE_MOCKS_POWERFIN } from './env';
+import type { IdType } from '$lib/utils/id-validation';
 import type {
 	User, LoginRequest, LoginResponse, AppConfig, Customer,
 	PriceInfo, Shift, OpenShiftRequest, CloseShiftRequest, CloseShiftResponse,
@@ -247,7 +248,7 @@ export async function updatePerson(
 		phone?: string;
 		address?: string;
 		/** Only used to re-capture an identification that was cleared (NULL). */
-		id_type?: 'CED' | 'RUC';
+		id_type?: IdType;
 		id_number?: string;
 	}
 ): Promise<void> {
@@ -268,7 +269,7 @@ export async function updatePerson(
 export async function recaptureIdentification(
 	token: string,
 	personId: number,
-	idType: 'CED' | 'RUC',
+	idType: IdType,
 	idNumber: string
 ): Promise<{ id_type: string; id_number: string }> {
 	const res = await fetch(powerfinUrl(`/api/pos/persons/${personId}`), {
@@ -284,7 +285,7 @@ export async function recaptureIdentification(
 
 export async function getCustomerById(
 	token: string,
-	idType: 'CED' | 'RUC',
+	idType: IdType,
 	idNumber: string,
 	_updateBilling = false
 ): Promise<import('./types').Customer | null> {

@@ -122,6 +122,28 @@ Authorization: Bearer {token}
 
 ---
 
+## Documentos del exterior: PAS y EXT no se consultan
+
+Este servicio solo conoce **cédulas** (Sercobaco) y **RUC** (SRI). El POS acepta dos
+tipos más que **nunca** llegan acá:
+
+| `persons.id_type` | Qué es | ¿Se consulta? | SRI / Key49 |
+|---|---|---|---|
+| `PAS` | Pasaporte | **No** | `06` |
+| `EXT` | Cualquier otro documento del exterior (DNI de Perú/RENIEC, CPF de Brasil, RUC extranjero) | **No** | `08` (identificación del exterior) |
+
+Cuando llega un `PAS`/`EXT`, `GET /api/pos/persons/lookup` responde
+`found: false` + `external_lookup_skipped: true` con un aviso, **sin hacer ninguna
+petición**. No es una caída del proveedor ni un “no existe en el registro”: es que no
+hay nada que consultar, y el despachador captura nombre, dirección, correo y teléfono a
+mano.
+
+Regla de validación (confirmada por Key49 ≥ 0.32.0): el SRI **no valida el contenido**
+de estos documentos, solo la longitud — `PAS` 3-20 caracteres, `EXT` 1-20, alfanuméricos.
+No inventar dígitos verificadores: genera falsos negativos.
+
+---
+
 ## Reglas de extracción
 
 | Campo | Regla |

@@ -1,3 +1,5 @@
+import type { IdType } from '$lib/utils/id-validation';
+
 export interface User {
 	user_id: number;
 	name: string;
@@ -150,7 +152,7 @@ export interface PredefinedVehicle {
 }
 
 export interface CustomerFormData {
-	id_type: 'CED' | 'RUC';
+	id_type: IdType;
 	id_number: string;
 	name: string;
 	email: string;

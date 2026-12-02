@@ -1,4 +1,4 @@
-"""Ecuadorian identification validation (cédula / RUC).
+"""Identification validation (cédula / RUC / pasaporte / exterior).
 
 Single source of truth for the check-digit rules used by the POS backend.
 The frontend mirrors these rules in `pos/src/lib/utils/id-validation.ts`
@@ -28,14 +28,41 @@ Rule set — derived from production data, not from theory
 
 No silent fallbacks: every function returns a definite answer, and callers
 turn it into a visible error message (never a silent save).
+
+Foreign documents (PAS / EXT) — deliberately unchecked
+=======================================================
+Passport (`PAS`, SRI 06) and any other foreign document (`EXT`, SRI 08: DNI
+from Peru/RENIEC, CPF from Brazil, foreign tax ID, …) have **no check digit we
+can verify and no registry we can query**. Key49 confirms the SRI only validates
+the length (3–20 for 06, 1–20 for 08), so these are format-only rules and they
+never trigger an external lookup:
+
+    PAS  ^[A-Za-z0-9]{3,20}$     (SRI 06)
+    EXT  ^[A-Za-z0-9]{1,20}$     (SRI 08)
+
+`EXT` is deliberately generic: one type for every non-passport foreign document,
+so the dispatcher sees four tabs (CED · RUC · PAS · EXT) instead of one per
+country. Never infer the type from the number's length.
 """
 
 CEDULA_LENGTH = 10
 RUC_LENGTH = 13
 
+# SRI/Key49 limits for foreign documents. PAS/EXT carry no check digit.
+PASAPORTE_MIN_LENGTH = 3
+FOREIGN_MAX_LENGTH = 20
+
 ID_TYPE_CEDULA = "CED"
 ID_TYPE_RUC = "RUC"
-SUPPORTED_ID_TYPES = (ID_TYPE_CEDULA, ID_TYPE_RUC)
+ID_TYPE_PASAPORTE = "PAS"
+ID_TYPE_EXT = "EXT"
+SUPPORTED_ID_TYPES = (
+    ID_TYPE_CEDULA, ID_TYPE_RUC, ID_TYPE_PASAPORTE, ID_TYPE_EXT,
+)
+
+# Documents that have a registry we can query (Sercobaco / SRI). Passports and
+# foreign documents have none: the dispatcher types the data by hand.
+EXTERNAL_LOOKUP_ID_TYPES = (ID_TYPE_CEDULA, ID_TYPE_RUC)
 
 # 01-24 = provinces; 30 = exterior / documents issued abroad.
 VALID_PROVINCES = frozenset([f"{n:02d}" for n in range(1, 25)] + ["30"])
@@ -162,6 +189,57 @@ def needs_registry_check(id_type: str, id_number: str) -> bool:
     return (id_type or "").upper() == ID_TYPE_RUC
 
 
+def requires_external_lookup(id_type: str) -> bool:
+    """True when DATAGO (Sercobaco / SRI) can answer for this document type.
+
+    Only cédulas and RUCs exist in those registries. Asking for a passport or a
+    foreign document would return an error that looks like a provider outage and
+    hide the real answer, which is "there is nothing to look up".
+    """
+    return (id_type or "").strip().upper() in EXTERNAL_LOOKUP_ID_TYPES
+
+
+def pasaporte_error(id_number: str) -> str | None:
+    """Return a user-facing error, or None when the passport format is usable.
+
+    No check digit: the SRI only checks length. Over-validating here produces
+    false negatives against real passports (already happened with RUCs).
+    """
+    value = normalize_id_number(id_number)
+
+    if not value:
+        return "Ingrese el número de pasaporte."
+    if not value.isalnum():
+        return "El pasaporte debe contener solo letras y números."
+    if not (PASAPORTE_MIN_LENGTH <= len(value) <= FOREIGN_MAX_LENGTH):
+        return (
+            f"El pasaporte debe tener entre {PASAPORTE_MIN_LENGTH} y "
+            f"{FOREIGN_MAX_LENGTH} caracteres."
+        )
+    return None
+
+
+def ext_error(id_number: str) -> str | None:
+    """Return a user-facing error, or None for a foreign document (SRI 08).
+
+    `EXT` covers every non-passport foreign document: DNI from Peru, CPF from
+    Brazil, a foreign tax ID, … The SRI validates only that it is 1–20
+    alphanumeric characters and never looks up its content.
+    """
+    value = normalize_id_number(id_number)
+
+    if not value:
+        return "Ingrese el número del documento del exterior."
+    if not value.isalnum():
+        return "El documento del exterior debe contener solo letras y números."
+    if len(value) > FOREIGN_MAX_LENGTH:
+        return (
+            "El documento del exterior no puede tener más de "
+            f"{FOREIGN_MAX_LENGTH} caracteres."
+        )
+    return None
+
+
 def validate_identification(id_type: str, id_number: str | None) -> str | None:
     """Validate any supported identification.
 
@@ -169,8 +247,15 @@ def validate_identification(id_type: str, id_number: str | None) -> str | None:
     """
     normalized_type = (id_type or "").strip().upper()
     if normalized_type not in SUPPORTED_ID_TYPES:
-        return "Tipo de identificación no soportado. Use CED (cédula) o RUC."
+        return (
+            "Tipo de identificación no soportado. "
+            "Use CED (cédula), RUC, PAS (pasaporte) o EXT (documento del exterior)."
+        )
 
     if normalized_type == ID_TYPE_CEDULA:
         return cedula_error(id_number or "")
-    return ruc_error(id_number or "")
+    if normalized_type == ID_TYPE_RUC:
+        return ruc_error(id_number or "")
+    if normalized_type == ID_TYPE_PASAPORTE:
+        return pasaporte_error(id_number or "")
+    return ext_error(id_number or "")

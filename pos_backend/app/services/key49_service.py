@@ -30,7 +30,19 @@ logger = logging.getLogger("pos.key49")
 
 # ── Mapping tables ──────────────────────────────────────────
 
-ID_TYPE_MAP = {"CED": "05", "RUC": "04", "PASAPORTE": "06"}
+# Our document type → SRI `tipoIdentificacionComprador`. Never default an
+# unknown type to cédula: sending 05 with a foreign document produces a rejected
+# invoice and a false identification of the buyer.
+#   04 = RUC · 05 = Cédula · 06 = Pasaporte · 07 = Consumidor Final
+#   08 = Identificación del exterior (DNI/RENIEC, CPF, foreign tax ID)
+#   09 = Placa
+# Key49 accepts 06 and 08 since 0.32.0; `EXT` is our generic bucket for every
+# non-passport foreign document.
+ID_TYPE_MAP = {"CED": "05", "RUC": "04", "PAS": "06", "EXT": "08"}
+
+
+class UnsupportedIdTypeError(Exception):
+    """The recipient's document type has no SRI code (see ID_TYPE_MAP)."""
 
 TAX_RATE_MAP = {
     "0.00": "0", "0.0": "0",
@@ -119,8 +131,15 @@ def _key49_error_message(resp: httpx.Response) -> str:
     return f"Key49 HTTP {resp.status_code}: {text}"[:500]
 
 
-def _sri_id_type(person_id_type: str) -> str:
-    return ID_TYPE_MAP.get(person_id_type.upper(), "05")
+def _sri_id_type(person_id_type: str | None) -> str | None:
+    """Return the SRI identification code, or None when we cannot map it.
+
+    Returning None (instead of '05') forces the caller to fail loudly. A silent
+    fallback to cédula would send a foreign document as type 05, which Key49
+    rejects with "Invalid identification for type 05" — and the sale is already
+    collected by then, so the invoice is simply lost.
+    """
+    return ID_TYPE_MAP.get((person_id_type or "").strip().upper())
 
 
 def _sri_rate_code(tax_rate: float) -> str:
@@ -165,6 +184,12 @@ async def _build_invoice_payload(
 
     if not person or not person.id_number:
         return None  # Cannot emit without identified recipient
+
+    # SRI identification code. Fail loudly for unknown types instead of
+    # defaulting to cédula (that default lost real invoices with foreign docs).
+    sri_id_type = _sri_id_type(person.id_type)
+    if not sri_id_type:
+        raise UnsupportedIdTypeError(person.id_type or "")
 
     # Dispatch details (items)
     detail_result = await db.execute(
@@ -250,7 +275,7 @@ async def _build_invoice_payload(
         "sequence_number": seq_number,
         "issue_date": _ecuador_today(),
         "recipient": {
-            "id_type": _sri_id_type(person.id_type or "CED"),
+            "id_type": sri_id_type,
             "id": person.id_number,
             "name": person.name or "CLIENTE",
             "address": person.address or "",
@@ -308,7 +333,19 @@ async def emitir_factura(
         return True
 
     # Build payload
-    payload = await _build_invoice_payload(db, dispatch)
+    try:
+        payload = await _build_invoice_payload(db, dispatch)
+    except UnsupportedIdTypeError as exc:
+        # Visible, actionable failure: the dispatcher/admin must fix the
+        # customer's document type. Never silently invoice as cédula.
+        dispatch.sri_status = "FAILED"
+        dispatch.sri_messages = json.dumps([
+            f"Tipo de identificación '{exc}' no tiene código SRI. "
+            "Corrija el cliente (CED, RUC, PAS o EXT) y reenvíe la factura."
+        ])
+        await db.commit()
+        return False
+
     if not payload:
         # Mark as FAILED — cannot build invoice (missing data)
         dispatch.sri_status = "FAILED"
@@ -788,6 +825,17 @@ async def emitir_factura_global(
     parts = sequential_number.split("-")
     seq_number = parts[-1].zfill(9) if len(parts) >= 3 else sequential_number.zfill(9)
 
+    # Public-sector contracts are invoiced to a RUC, but never assume it: an
+    # unmapped document type would produce a false identification.
+    sri_id_type = _sri_id_type(person.id_type or "RUC")
+    if not sri_id_type:
+        return {
+            "errors": [
+                f"Tipo de identificación '{person.id_type}' no tiene código SRI "
+                "(use CED, RUC, PAS o EXT)."
+            ]
+        }
+
     total_amount = sum(float(d.total or 0) for d in dispatches)
 
     payload = {
@@ -797,7 +845,7 @@ async def emitir_factura_global(
         "sequence_number": seq_number,
         "issue_date": _ecuador_today(),
         "recipient": {
-            "id_type": _sri_id_type(person.id_type or "RUC"),
+            "id_type": sri_id_type,
             "id": person.id_number,
             "name": person.name or "ENTIDAD PÚBLICA",
             "address": person.address or "",

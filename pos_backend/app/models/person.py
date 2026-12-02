@@ -13,7 +13,9 @@ class Person(Base):
     id_type: Mapped[str] = mapped_column(String(5), nullable=False)
     # NULL = cleared because the recorded number was invalid; the POS must
     # re-capture it before the next sale (see app/services/id_validation.py).
-    id_number: Mapped[str | None] = mapped_column(String(13), nullable=True)
+    id_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # 20 chars: cédula (10), RUC (13), pasaporte / documento del exterior (up to
+    # 20 — SRI/Key49 limit for types 06 and 08).
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     address: Mapped[str | None] = mapped_column(String(300))
     phone: Mapped[str | None] = mapped_column(String(20))

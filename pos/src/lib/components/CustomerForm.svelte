@@ -1,15 +1,19 @@
 <script lang="ts">
 	import type { CustomerFormData } from '$lib/api/types';
+	import IdTypeTabs from '$lib/components/IdTypeTabs.svelte';
+	import {
+		idNumberMaxLength, idNumberPlaceholder, idNumberInputMode, type IdType
+	} from '$lib/utils/id-validation';
 
 	export let mode: 'incomplete' | 'registration' = 'registration';
 	export let plate = '';
 	export let onSubmit: (data: CustomerFormData) => void;
 	export let onCancel: () => void;
 	export let loading = false;
-	export let initialIdType: 'CED' | 'RUC' = 'CED';
+	export let initialIdType: IdType = 'CED';
 	export let initialIdNumber = '';
 
-	let idType: 'CED' | 'RUC' = initialIdType;
+	let idType: IdType = initialIdType;
 	let idNumber = initialIdNumber;
 	let name = '';
 	let email = '';
@@ -50,24 +54,7 @@
 		{#if mode === 'registration'}
 			<div>
 				<label class="block text-xs text-gray-500 mb-1">Tipo de ID</label>
-				<div class="flex gap-2">
-					<button
-						type="button"
-						class="flex-1 py-2 rounded-lg text-sm font-medium transition-colors
-						{idType === 'CED' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}"
-						on:click={() => idType = 'CED'}
-					>
-						Cédula
-					</button>
-					<button
-						type="button"
-						class="flex-1 py-2 rounded-lg text-sm font-medium transition-colors
-						{idType === 'RUC' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}"
-						on:click={() => idType = 'RUC'}
-					>
-						RUC
-					</button>
-				</div>
+				<IdTypeTabs {idType} on:select={(e) => { idType = e.detail; idNumber = ''; }} />
 			</div>
 
 			<div>
@@ -76,9 +63,11 @@
 					id="id-number"
 					type="text"
 					bind:value={idNumber}
+					inputmode={idNumberInputMode(idType)}
+					maxlength={idNumberMaxLength(idType)}
 					class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm
 						focus:border-primary focus:outline-none"
-					placeholder={idType === 'CED' ? '0912345678' : '1790012345001'}
+					placeholder={idNumberPlaceholder(idType)}
 				/>
 			</div>
 

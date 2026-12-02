@@ -368,6 +368,22 @@ Ready for production integration with POS frontend.
       `datetime`), y también cubre `status=CLOSED` con `closed_at=NULL`. El POS muestra el `detail`
       real del backend. Era un bug **latente de API** (la UI solo ofrece reimpresión de turnos
       `CLOSED`). 5 tests nuevos (`test_api_shift_receipt.py`) → **623** backend.
+- [x] v0.42.5: higiene de repo — `comercial/` y `pos/.svelte-kit/` fuera de git (untrack,
+      archivos conservados en disco) + hardening de scripts que solo vivía en el equipo:
+      `powerfin-gas` sin la contraseña de PostgreSQL hardcodeada (lee `backend/.env`) y con
+      soporte root/sin `sudo`; watchdog del bridge tratando **503 como DEGRADED** (no cuelgue;
+      solo `000` cuenta); `psycopg2-binary` (driver sync de Alembic); volcado inicial de Naranjal.
+- [x] v0.43.0: **clientes del exterior**. Cuatro tipos de identificación — `CED` (05),
+      `RUC` (04), `PAS` (06) y `EXT` (08, genérico para DNI de Perú / CPF / RUC extranjero).
+      PAS/EXT son **solo formato** (3-20 / 1-20 alfanuméricos): sin dígito verificador y **sin
+      consulta a DATAGO** (`external_lookup_skipped`, distinto de caída o de config apagada).
+      Se eliminó el **fallback silencioso a `05`** en `_sri_id_type`: un tipo desconocido lanza
+      `UnsupportedIdTypeError`, deja el despacho `FAILED` con mensaje y no envía nada.
+      Migración `b7c8d9e0f1a2` (`persons.id_number` 13→20). POS: componente `IdTypeTabs`
+      reusado en las 4 pantallas + registro en línea al cambiar facturación. Tests: **644**
+      backend, **85** vitest, `svelte-check` 0 errores.
+      **Decisión explícita**: `license_plate` (ANEXO 12) y `X-Idempotency-Key` quedan para otra
+      fase; `ZZZ9999` se resuelve con un vehículo creado a mano; factura global y NC son del ERP.
 
 **Próximas tareas (fuente viva: NEXT_SESSION.md).**
 - [x] **2026-09-13**: `scripts/limpiar_ids_invalidos.py --apply` ejecutado → **198 clientes**
@@ -403,12 +419,19 @@ Ready for production integration with POS frontend.
 - Stack: FastAPI + SQLAlchemy 2.0 (async) + asyncpg + Alembic
 - Virtual env: `pos_backend/venv/`
 - Run: `source venv/bin/activate && uvicorn app.main:app --reload --port 8080`
-- Test: `pytest` (560 tests — endpoints POS + admin /api/admin/*)
+- Test: `pytest` (644 tests — endpoints POS + admin /api/admin/*)
 - DB dev: `localhost:5433/powerfin_gas` (user: postgres, pass: 1234abcd)
 - Test DB: `localhost:5433/powerfin_gas_test`
 - DB prod (lectura): `100.97.47.123:5432` (Tailscale) / `192.168.1.25:5432` (LAN)
   — user: agent_llm, ver docs/DB_ACCESS.md
 - Medidores mecánicos: modelo + lecturas vinculadas a turnos (abrir/cerrar turno POS)
+- **Identificación — cuatro tipos, sin excepciones**: `CED` (SRI 05) · `RUC` (04) ·
+  `PAS` (06) · `EXT` (08, genérico para todo documento extranjero que no sea pasaporte).
+  `PAS`/`EXT` son **solo formato** (3-20 / 1-20 alfanuméricos), sin dígito verificador y
+  **nunca** consultan DATAGO (`requires_external_lookup()`); el POS responde
+  `external_lookup_skipped`, que no es una caída del proveedor. `key49_service` **no tiene
+  default**: un tipo desconocido lanza `UnsupportedIdTypeError` y no se factura — jamás
+  mandar un documento extranjero como `05`.
 
 ### FusionBridge (Java)
 - Java package base: `com.powerfin.pos.bridge.*`
@@ -441,7 +464,7 @@ Ready for production integration with POS frontend.
 - No business logic in Svelte components — use `$lib/api/` and stores
 - Print policy config: `PRINTER_POLICY` env var (ALWAYS | ASK | NEVER)
 - ESC/POS library: `escpos-coffee` 4.1.0
-- Test: `npm run test && npm run check` (77 vitest tests, 0 TS errors)
+- Test: `npm run test && npm run check` (85 vitest tests, 0 TS errors)
 
 ### Powerfin Admin (SvelteKit) — proyecto independiente
 - Admin es un proyecto SvelteKit **separado** en `admin/`
