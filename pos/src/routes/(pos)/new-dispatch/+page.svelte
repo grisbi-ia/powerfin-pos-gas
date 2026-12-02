@@ -16,6 +16,7 @@
 		normalizeIdNumber, validateIdentification,
 		idNumberMaxLength, idNumberPlaceholder, idNumberInputMode, type IdType
 	} from '$lib/utils/id-validation';
+	import { gradeTheme } from '$lib/utils/grade-theme';
 	import { auth } from '$lib/stores/auth';
 	import { pendingOrders } from '$lib/stores/pendingOrders';
 
@@ -289,8 +290,9 @@
 			{:else if sideHoses.length === 1}
 				<!-- Single hose: auto-select -->
 				{@const hose = sideHoses[0]}
+				{@const theme = gradeTheme(hose.grade_id, hose.grade_name)}
 				<button
-					class="touch-btn w-full p-4 rounded-xl bg-primary text-white font-semibold text-lg"
+					class="touch-btn w-full p-4 rounded-xl border-2 {theme.card} font-semibold text-lg {theme.title}"
 					on:click={() => selectHose(hose)}
 				>
 					{hose.grade_name}
@@ -299,12 +301,15 @@
 				<!-- Multiple hoses: let user pick -->
 				<div class="grid gap-2">
 					{#each sideHoses as hose (hose.hose_id)}
+						{@const theme = gradeTheme(hose.grade_id, hose.grade_name)}
 						<button
-							class="touch-btn w-full p-4 rounded-xl border-2 border-gray-200 hover:border-primary
-								text-left transition-colors"
+							class="touch-btn w-full p-4 rounded-xl border-2 {theme.card} text-left transition-colors"
 							on:click={() => selectHose(hose)}
 						>
-							<div class="font-semibold text-gray-800">{hose.grade_name}</div>
+							<div class="flex items-center gap-2 font-semibold {theme.title}">
+								<span class="inline-block w-2.5 h-2.5 rounded-full {theme.dot}" aria-hidden="true"></span>
+								{hose.grade_name}
+							</div>
 						</button>
 					{/each}
 				</div>

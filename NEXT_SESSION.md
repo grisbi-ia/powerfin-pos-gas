@@ -1,5 +1,22 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 Colores fijos por producto en el POS (v0.44.0) — 2026-12-02
+
+**Pedido**: en la selección de producto las tarjetas deben ir pintadas por combustible —
+**Eco = verde**, **Diésel = naranja**, **Súper = beige / blanco hueso**.
+
+- Utilidad nueva `pos/src/lib/utils/grade-theme.ts`: `gradeTheme(grade_id, grade_name)` devuelve
+  `{card, title, sub, dot}`. Clasifica por **código y nombre**, normalizando acentos y mayúsculas,
+  porque el mismo combustible se llama distinto por estación (`ECO_PAIS` en PAUTE, `EXTRA-ECO` en
+  Naranjal, `Súper`/`SUPER`). Lo que no reconoce queda con la tarjeta gris de siempre.
+- Aplicado en `SaleWizard` (paso «Seleccione el combustible») y en la página legacy
+  `new-dispatch`. El **nombre del grado siempre se imprime** y hay un punto de color: el color no
+  es la única señal (daltonismo / impresión en blanco y negro).
+- `DispenserCard` **no** se tocó: sus colores indican **estado** de la pistola, no producto.
+- También: fix de `scripts/estacion.sh` — la asignación `TARGETS=""` descartaba la variable de
+  entorno y redesplegaba los 4 componentes (reinició el bridge sin necesidad en el deploy del
+  2026-12-02). Ahora `TARGETS="${TARGETS:-}"`; sigue funcionando por argumentos posicionales.
+
 ## 🆕 Clientes del exterior: tipos PAS y EXT (v0.43.0) — 2026-12-02
 
 **Pedido**: en NARANJAL hay muchos clientes de Perú con **DNI** (sin cédula ni RUC). El

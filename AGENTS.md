@@ -373,6 +373,13 @@ Ready for production integration with POS frontend.
       `powerfin-gas` sin la contraseña de PostgreSQL hardcodeada (lee `backend/.env`) y con
       soporte root/sin `sudo`; watchdog del bridge tratando **503 como DEGRADED** (no cuelgue;
       solo `000` cuenta); `psycopg2-binary` (driver sync de Alembic); volcado inicial de Naranjal.
+- [x] v0.44.0: **colores fijos por producto** en las tarjetas de selección del POS —
+      Eco **verde**, Diésel **naranja**, Súper **beige/blanco hueso** (el resto queda gris).
+      Utilidad `pos/src/lib/utils/grade-theme.ts` (`gradeTheme(chave, nombre)`): clasifica por
+      código **y** nombre, sin acentos ni mayúsculas, porque cada estación los nombra distinto
+      (`ECO_PAIS` en PAUTE vs `EXTRA-ECO` en Naranjal). El nombre del grado siempre va impreso:
+      el color nunca es la única señal. Tests: POS **90** vitest. Incluye el fix de
+      `scripts/estacion.sh` que descartaba la env `TARGETS` y redesplegaba los 4 componentes.
 - [x] v0.43.0: **clientes del exterior**. Cuatro tipos de identificación — `CED` (05),
       `RUC` (04), `PAS` (06) y `EXT` (08, genérico para DNI de Perú / CPF / RUC extranjero).
       PAS/EXT son **solo formato** (3-20 / 1-20 alfanuméricos): sin dígito verificador y **sin

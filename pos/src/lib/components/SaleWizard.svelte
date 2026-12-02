@@ -11,6 +11,7 @@
 	import * as bridge from '$lib/api/bridge';
 	import IdTypeTabs from '$lib/components/IdTypeTabs.svelte';
 	import CustomerForm from '$lib/components/CustomerForm.svelte';
+	import { gradeTheme } from '$lib/utils/grade-theme';
 	import {
 		normalizeIdNumber, validateIdentification, needsIdentification,
 		idNumberMaxLength, idNumberPlaceholder, idNumberInputMode, toIdType,
@@ -916,10 +917,14 @@
 					<h3 class="text-sm font-semibold text-gray-700 mb-3">Seleccione el combustible:</h3>
 					<div class="grid gap-2">
 						{#each sideHoses as hose (hose.hose_id)}
-							<button class="touch-btn w-full p-4 rounded-xl border-2 border-gray-200 hover:border-primary text-left"
+							{@const theme = gradeTheme(hose.grade_id, hose.grade_name)}
+							<button class="touch-btn w-full p-4 rounded-xl border-2 {theme.card} text-left transition-colors"
 								on:click={() => selectHose(hose)}>
-								<div class="font-semibold text-gray-800">Pistola {hose.hose_id} · ⛽ {hose.grade_name}</div>
-								<div class="text-xs text-gray-500">${Number(hose.unit_price ?? 0).toFixed(3)}/{unitAbbr}</div>
+								<div class="flex items-center gap-2 font-semibold {theme.title}">
+									<span class="inline-block w-2.5 h-2.5 rounded-full {theme.dot}" aria-hidden="true"></span>
+									Pistola {hose.hose_id} · ⛽ {hose.grade_name}
+								</div>
+								<div class="text-xs {theme.sub}">${Number(hose.unit_price ?? 0).toFixed(3)}/{unitAbbr}</div>
 							</button>
 						{/each}
 					</div>

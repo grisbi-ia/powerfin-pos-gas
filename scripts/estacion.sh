@@ -40,7 +40,11 @@ STATION_ARG=""
 HOST_OVERRIDE=""
 DRY_RUN=0
 ASSUME_YES=0
-TARGETS=""
+# Components to deploy. Either positional (`… deploy backend frontend`) or the
+# TARGETS env var — the `${TARGETS:-}` default used to be a bare `TARGETS=""`,
+# which silently discarded the env var and redeployed all four components
+# (including a needless FusionBridge restart during a Naranjal deploy).
+TARGETS="${TARGETS:-}"
 
 # ── Salida ─────────────────────────────────────────────────────────────
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; RED='\033[0;31m'; NC='\033[0m'
