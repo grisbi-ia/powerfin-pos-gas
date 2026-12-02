@@ -12,12 +12,16 @@ clones tolerantes ignoran Font B o recortan el interlineado a un mínimo, y por 
 Configurar la impresora no sirve: nuestros bytes fijan fuente e interlineado **después** de sus
 valores por defecto.
 
-**Decisión**: cambiar **solo el interlineado** (no la fuente). `ESC 3 24` → 17 del glifo + 7 puntos de
-aire (~0,9 mm). Costo: ~+40 % de alto de ticket respecto de 0 (para subir/bajar hay una sola
-constante, `LINE_SPACING_DOTS`; el default de fábrica suele ser 30). Aplica a los 3 documentos.
+**Decisión**: cambiar **solo el interlineado** (no la fuente).
 
-**Verificación**: tests de bytes (FusionBridge **79**): el comando sale con 24 y ya no con 0, en
-ticket de combustible, movimiento de caja y cierre de turno. **Desplegado solo en Naranjal**; PAUTE
+**Medición real (hoja de calibración enviada a la impresora)**: la RPT004 **ignora `ESC 3 n`**.
+Los bloques con `ESC 3 0`, `ESC 3 24` y `ESC 3 30` salieron **idénticos** (letras montadas); el bloque
+con **`ESC 2`** salió **legible**; Font A (`ESC M 0`) quedó **demasiado grande**. Conclusión: se usa
+**`ESC 2`** (default del equipo) y **no** se impone un pitch. Constante única: `LINE_SPACING`.
+Aplica a los 3 documentos.
+
+**Verificación**: tests de bytes (FusionBridge **79**): el ticket sale con `ESC 2` y ya no con
+`ESC 3`, en ticket de combustible, movimiento de caja y cierre de turno. **Desplegado solo en Naranjal**; PAUTE
 queda intacto hasta su ventana.
 
 **Pendiente si aún se ve chico**: pasar a Font A (`ESC M 0`) obliga a bajar `COLUMNS` de 50 a 42–48

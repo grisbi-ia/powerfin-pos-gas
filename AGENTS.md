@@ -488,11 +488,13 @@ Ready for production integration with POS frontend.
 - No business logic in Svelte components — use `$lib/api/` and stores
 - Print policy config: `PRINTER_POLICY` env var (ALWAYS | ASK | NEVER)
 - ESC/POS library: `escpos-coffee` 4.1.0
-- **Interlineado del ticket**: `TemplateRenderer.LINE_SPACING_DOTS` (v0.45.2) = **24 puntos**
-  (`ESC 3 24`). Antes era **0** (solo la altura del glifo, Font B = 17 puntos): las líneas se
-  tocaban y en impresoras que **obedecen** el comando (3nStar RPT004) el ticket era ilegible,
-  mientras los clones que lo ignoran se veían bien. Subirlo = más aire y más papel (~+7% por punto
-  sobre 17). Aplica a los 3 documentos (combustible, movimiento de caja, cierre de turno).
+- **Interlineado del ticket**: **`ESC 2`** (default del equipo), constante `LINE_SPACING` en
+  `TemplateRenderer` (v0.45.3). Medido en una **3nStar RPT004** real con hoja de calibración:
+  `ESC 3 0`, `ESC 3 24` y `ESC 3 30` imprimen **idéntico** (la firmware **ignora `ESC 3`** para
+  líneas de texto → letras montadas); `ESC 2` **sí se obedece** y es legible; Font A (`ESC M 0`)
+  también se obedece pero la letra queda demasiado grande para el ticket. Por eso **no se impone
+  un pitch**: se le pide al equipo el suyo (varía por modelo, ~30 puntos). Aplica a los 3
+  documentos (combustible, movimiento de caja, cierre de turno).
   ⚠️ **Cada etiqueta de cierre `{/xxx}` va sola en su línea**: `skipConditional` arrastra lo que
   comparta línea con el cierre (ya causó dos bugs: `{/subsidy_amount}` se tragaba
   `DOCUMENTO CON VALIDEZ TRIBUTARIA`).

@@ -161,15 +161,16 @@ class ReceiptTemplateTest {
     }
 
     @Test
-    void render_setsAReadableLineSpacing() {
-        // ESC 3 n = line pitch in dots. It used to be 0 (glyph height only), so
-        // lines touched on printers that obey the command (3nStar RPT004).
+    void render_restoresThePrinterDefaultLineSpacing() {
+        // ESC 2 = default line spacing of the printer. ESC 3 n was measured on a
+        // 3nStar RPT004: values 0/24/30 all printed identical overlapping blocks
+        // (the firmware ignores it), while ESC 2 gave readable spacing.
         byte[] receipt = renderer.render(minimalData());
 
-        assertTrue(containsSequence(receipt, new byte[] { 0x1B, '3', 24 }),
-                "Line spacing must be set to a readable pitch");
-        assertFalse(containsSequence(receipt, new byte[] { 0x1B, '3', 0 }),
-                "Zero line spacing must be gone");
+        assertTrue(containsSequence(receipt, new byte[] { 0x1B, '2' }),
+                "Line spacing must be restored with ESC 2 (printer default)");
+        assertFalse(containsSequence(receipt, new byte[] { 0x1B, '3' }),
+                "ESC 3 n is ignored by the 3nStar firmware: do not send it");
     }
 
     @Test
@@ -182,9 +183,9 @@ class ReceiptTemplateTest {
         cash.time = "10:00";
 
         byte[] cashReceipt = renderer.renderCashMovement(cash);
-        assertTrue(containsSequence(cashReceipt, new byte[] { 0x1B, '3', 24 }),
+        assertTrue(containsSequence(cashReceipt, new byte[] { 0x1B, '2' }),
                 "Cash movement receipt must use the same line spacing");
-        assertFalse(containsSequence(cashReceipt, new byte[] { 0x1B, '3', 0 }));
+        assertFalse(containsSequence(cashReceipt, new byte[] { 0x1B, '3' }));
 
         ReceiptBuilder.ShiftCloseData close = new ReceiptBuilder.ShiftCloseData();
         close.locationName = "TEST";
@@ -193,9 +194,9 @@ class ReceiptTemplateTest {
         close.closedAt = "02/12/2026 16:00";
 
         byte[] closeReceipt = renderer.renderShiftClose(close);
-        assertTrue(containsSequence(closeReceipt, new byte[] { 0x1B, '3', 24 }),
+        assertTrue(containsSequence(closeReceipt, new byte[] { 0x1B, '2' }),
                 "Shift close receipt must use the same line spacing");
-        assertFalse(containsSequence(closeReceipt, new byte[] { 0x1B, '3', 0 }));
+        assertFalse(containsSequence(closeReceipt, new byte[] { 0x1B, '3' }));
     }
 
     @Test

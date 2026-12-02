@@ -32,21 +32,24 @@ public class TemplateRenderer {
     private static final byte[] FONT_SMALL  = { ESC, 'M', 1 };
 
     /**
-     * Line pitch, in dots (203 dpi → 8 dots/mm). `ESC 3 n` sets it explicitly so
-     * every ESC/POS model prints the same.
+     * Restore the printer's **default** line spacing (`ESC 2`).
      *
-     * It used to be 0, which advanced only the glyph height: Font B is 17 dots
-     * tall, so consecutive lines touched. Faithful ESC/POS printers (3nStar
-     * RPT004) obeyed and the receipt was hard to read; tolerant clones ignored
-     * the command and looked fine — that is exactly why two printers behaved
-     * differently with the same bytes.
+     * History, measured on a real 3nStar RPT004 (203 dpi, 576 dots/line):
+     *  - `ESC 3 0` (glyph height only, Font B = 17 dots) made consecutive lines
+     *    touch. Tolerant clones clamp/ignore it, so some printers looked fine and
+     *    the 3nStar did not — that is why two printers with the same bytes
+     *    behaved differently.
+     *  - `ESC 3 24` and `ESC 3 30` made **no difference at all**: this firmware
+     *    ignores `ESC 3 n` for text lines (a calibration sheet with A=0, B=24,
+     *    C=30 printed three identical, overlapping blocks).
+     *  - `ESC 2` **is honored** and gave the readable spacing.
      *
-     * 24 = 17 (glyph) + 7 dots of leading (~0.9 mm): readable without the paper
-     * cost of the printer default (30). Raise it here if more air is wanted —
-     * the whole template is affected.
+     * So we no longer impose a pitch: we ask the printer for its own default.
+     * Every ESC/POS device has one, the value is per model (usually ~30 dots),
+     * and it is the only command this family actually obeys. Font A was tested
+     * too: legible but too large for a ticket.
      */
-    private static final int LINE_SPACING_DOTS = 24;
-    private static final byte[] LINE_SPACING = { ESC, '3', LINE_SPACING_DOTS };
+    private static final byte[] LINE_SPACING = { ESC, '2' };
     private static final byte[] CUT_FULL    = { GS, 'V', 0x00 };
     private static final byte[] LF = { '\n' };
     private static final int COLUMNS = 50;
