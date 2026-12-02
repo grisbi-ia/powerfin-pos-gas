@@ -401,6 +401,13 @@ cmd_migrate_db() {
         die "Virtual env no encontrado en $backend_dir/venv"
     fi
 
+    # Alembic usa el driver sync (postgresql+psycopg2). Si falta el paquete, el
+    # error real es un traceback de SQLAlchemy que esconde la causa: avisar acá.
+    if ! venv/bin/python -c "import psycopg2" >/dev/null 2>&1; then
+        die "Falta psycopg2 en $backend_dir/venv (lo necesita Alembic).
+     Instalalo con:  $backend_dir/venv/bin/pip install -r $backend_dir/requirements.txt"
+    fi
+
     source venv/bin/activate
     alembic upgrade head || die "Error en migración"
     deactivate
