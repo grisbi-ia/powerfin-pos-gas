@@ -92,13 +92,24 @@ cmd_deploy_frontend() {
     require_pre_deploy "frontend"
     echo "→ Desplegando frontend desde $PRE_DEPLOY/frontend/ → $DEST/pos/src/"
 
+    # vite.config.ts / svelte.config.js viajan en el pre-deploy pero van a la
+    # RAÍZ del proyecto, no dentro de src/: se excluyen acá y se copian aparte.
     rsync -av \
         --exclude='node_modules/' \
         --exclude='.svelte-kit/' \
         --exclude='build/' \
         --exclude='.env' \
         --exclude='.git/' \
+        --exclude='vite.config.ts' \
+        --exclude='svelte.config.js' \
         "$PRE_DEPLOY/frontend/" "$DEST/pos/src/"
+
+    for cfg in vite.config.ts svelte.config.js; do
+        if [ -f "$PRE_DEPLOY/frontend/$cfg" ]; then
+            cp -a "$PRE_DEPLOY/frontend/$cfg" "$DEST/pos/$cfg"
+            echo "   config: $cfg actualizado"
+        fi
+    done
 
     ok "Frontend desplegado"
 

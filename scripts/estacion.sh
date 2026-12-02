@@ -14,6 +14,7 @@
 #   ./scripts/estacion.sh <estacion> bridge          # env del FusionBridge + restart
 #   ./scripts/estacion.sh <estacion> nginx           # vhost generado desde la ficha
 #   ./scripts/estacion.sh <estacion> db              # filas NO secretas de system_config
+#   ./scripts/estacion.sh <estacion> hosts           # dominios permitidos por los dev servers
 #   ./scripts/estacion.sh <estacion> deploy [comp..]  # backend|fusion|frontend|admin
 #   ./scripts/estacion.sh <estacion> all             # todo lo anterior, en orden
 #
@@ -111,7 +112,7 @@ case "$ACTION" in
     bridge)   need FUSION_IP; need FUSION_PORT ;;
     nginx)    need SERVER_LAN; need ADMIN_PORT ;;
     db)       need DB_NAME ;;
-    deploy)   ;;
+    deploy|hosts) ;;
     check|all) ;;
     *) die "Acción desconocida: $ACTION (usar --help)" ;;
 esac
@@ -163,7 +164,8 @@ apply_file() {  # apply_file <ruta-remota> <etiqueta> ; contenido por stdin
     if [[ -n "${live:-}" ]]; then
         ssh "$SSH_TARGET" "sudo cp -a '$path' '$path.bak.\$(date +%Y%m%d-%H%M%S)'"
     fi
-    printf '%s\n' "$content" | ssh "$SSH_TARGET" "sudo tee '$path' >/dev/null"
+    printf '%s\n' "$content" | ssh "$SSH_TARGET" "sudo tee '$path' >/dev/null" \
+        || die "no se pudo escribir $path (¿falta el directorio? usar sudo mkdir -p)"
     ok "$label aplicado"
 }
 
@@ -420,6 +422,58 @@ action_db() {
         && ok "system_config actualizado en $DB_NAME"
 }
 
+# ── Hosts permitidos por los dev servers (POS/Admin) ───────────────────
+# Vite (>=5.4.12 / 6.x) rechaza peticiones cuyo Host no esté declarado, para
+# evitar DNS rebinding. El navegador muestra:
+#   "Blocked request. This host (<dominio>) is not allowed."
+# El POS y el Admin corren como dev server detrás de nginx en cada estación, así
+# que el dominio de la sucursal tiene que estar declarado. Se escribe como
+# drop-in de systemd (el unit original no se toca) y sale de la ficha.
+action_hosts() {
+    require_ssh
+    local hosts="${PUBLIC_HOST:-},$SERVER_LAN,localhost,127.0.0.1"
+    hosts="$(echo "$hosts" | tr -d ' ')"
+    info "hosts permitidos por Vite: $hosts"
+
+    local unit
+    for unit in pos-frontend admin-frontend; do
+        local file="/etc/systemd/system/$unit.service.d/allowed-hosts.conf"
+        local desired="Environment=\"VITE_ALLOWED_HOSTS=$hosts\""
+
+        if ssh "$SSH_TARGET" "sudo test -f '$file' && sudo grep -qxF '$desired' '$file'"; then
+            ok "$unit: hosts ya configurados"
+            continue
+        fi
+
+        # El drop-in vive en un directorio que puede no existir todavía.
+        ssh "$SSH_TARGET" "sudo mkdir -p '/etc/systemd/system/$unit.service.d'" \
+            || die "no se pudo crear el directorio del drop-in de $unit"
+
+        local content
+        content=$(printf '%s\n%s\n%s\n%s\n' \
+            '# Generado por scripts/estacion.sh <estacion> hosts — no editar a mano.' \
+            '# Vite bloquea hosts desconocidos ("Blocked request. This host ... is not allowed").' \
+            '[Service]' \
+            "$desired")
+
+        printf '%s\n' "$content" | apply_file "$file" "$unit → allowed-hosts.conf" || return 1
+
+        if [[ $DRY_RUN -eq 1 ]]; then
+            warn "[dry-run] no se reinicia $unit"
+            continue
+        fi
+        ssh "$SSH_TARGET" "sudo systemctl daemon-reload && sudo systemctl restart '$unit'" \
+            || die "no se pudo reiniciar $unit"
+        ok "$unit reiniciado"
+    done
+
+    [[ $DRY_RUN -eq 1 ]] && return 0
+
+    sleep 4
+    ssh "$SSH_TARGET" 'for p in 5173 5174; do printf "    :%s → " $p; curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:$p/ || true; done'
+    ok "hosts aplicados (POS + Admin)"
+}
+
 action_deploy() {
     require_ssh
     local targets="${TARGETS:-backend fusion frontend admin}"
@@ -461,6 +515,10 @@ action_deploy() {
                 info "frontend → pos/src/ (compila el servidor)"
                 rsync -a --delete --exclude='node_modules/' --exclude='.svelte-kit/' --exclude='build/' \
                     --exclude='.env' "$REPO_ROOT/pos/src/" "$SSH_TARGET:$pre/frontend/"
+                # Config del dev server (allowedHosts por estación). No se copia
+                # package.json: instalar dependencias es un paso manual.
+                rsync -a "$REPO_ROOT/pos/vite.config.ts" "$REPO_ROOT/pos/svelte.config.js" \
+                    "$SSH_TARGET:$pre/frontend/" 2>/dev/null || true
                 ;;
             admin)
                 info "admin → admin/src/ + configs (compila el servidor)"
@@ -498,6 +556,7 @@ case "$ACTION" in
     firewall) action_firewall ;;
     bridge)   action_bridge ;;
     nginx)    action_nginx ;;
+    hosts)    action_hosts ;;
     db)       action_db ;;
     deploy)   action_deploy ;;
     all)
@@ -508,6 +567,8 @@ case "$ACTION" in
         action_bridge
         echo
         action_nginx
+        echo
+        action_hosts
         echo
         action_db
         echo

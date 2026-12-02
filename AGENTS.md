@@ -373,6 +373,15 @@ Ready for production integration with POS frontend.
       `powerfin-gas` sin la contraseña de PostgreSQL hardcodeada (lee `backend/.env`) y con
       soporte root/sin `sudo`; watchdog del bridge tratando **503 como DEGRADED** (no cuelgue;
       solo `000` cuenta); `psycopg2-binary` (driver sync de Alembic); volcado inicial de Naranjal.
+- [x] v0.44.1: **hosts permitidos por los dev servers (Vite) sin editar código en el servidor**.
+      El Admin de Naranjal devolvía *"Blocked request. This host is not allowed."* porque
+      `admin/vite.config.ts` tenía la lista **hardcodeada con los hosts de PAUTE**. Ahora la lista =
+      valores de PAUTE (respaldo) + **`VITE_ALLOWED_HOSTS`** (coma-separada), igual en el POS.
+      Nueva acción `scripts/estacion.sh <estacion> hosts`: escribe el drop-in
+      `/etc/systemd/system/{pos,admin}-frontend.service.d/allowed-hosts.conf` desde la ficha
+      (`PUBLIC_HOST` + `SERVER_LAN`), recarga systemd y reinicia ambos. `deploy frontend` ahora
+      también copia `vite.config.ts` / `svelte.config.js` a la **raíz** del proyecto. De paso:
+      `apply_file` ya no dice "aplicado" cuando `tee` falla.
 - [x] v0.44.0: **colores fijos por producto** en las tarjetas de selección del POS —
       Eco **verde**, Diésel **naranja**, Súper **beige/blanco hueso** (el resto queda gris).
       Utilidad `pos/src/lib/utils/grade-theme.ts` (`gradeTheme(chave, nombre)`): clasifica por

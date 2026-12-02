@@ -48,6 +48,14 @@ export default defineConfig({
 	server: {
 		port: 5173,
 		host: true,
+		// Vite rejects unknown Host headers (DNS-rebinding guard). IPs and
+		// localhost are always allowed; the station's domain comes from
+		// VITE_ALLOWED_HOSTS, written by `scripts/estacion.sh <est> hosts`.
+		// Empty → Vite's default (localhost + IP addresses only).
+		allowedHosts: (process.env.VITE_ALLOWED_HOSTS ?? '')
+			.split(',')
+			.map((host) => host.trim())
+			.filter(Boolean),
 		proxy: {
 			// FusionBridge → :8090 (dispensers, dispatch, print, events, health)
 			'/bridge': {

@@ -737,24 +737,39 @@ El Admin **no tiene** `static/` ni `.env`: no hay nada más que subir.
 sudo -u app bash -lc 'cd /opt/powerfin/pos/admin && npm install'
 ```
 
-### 9.3 Configuración — hosts permitidos (**antes** del servicio)
+### 9.3 Hosts permitidos por el dev server (**antes** del servicio)
 
-`admin/vite.config.ts` trae `server.allowedHosts` cerrado. Si la IP o el dominio no están en esa
-lista, el navegador recibe **`Blocked request. This host is not allowed.`**
+Vite (≥5.4.12 / 6.x) **rechaza** las peticiones cuyo cabecera `Host` no esté declarada (protección
+contra DNS rebinding). Si el dominio o la IP de la estación no están en la lista, el navegador
+muestra:
 
-```bash
-# Ver la lista actual
-grep -n "allowedHosts" /opt/powerfin/pos/admin/vite.config.ts
+```
+Blocked request. This host ("<dominio>") is not allowed.
 ```
 
-Agregar la IP de este servidor y el dominio de esta estación (editar **como `app`**, para no
-romper la propiedad):
+**No se edita `vite.config.ts`**: es el mismo archivo para todas las estaciones y la lista se lee
+de la variable de entorno `VITE_ALLOWED_HOSTS` (separada por comas). Desde la máquina de
+desarrollo, con la ficha de la estación ya completa:
 
 ```bash
-sudo -u app sed -i \
-  "s#allowedHosts: \[.*\]#allowedHosts: ['localhost', '127.0.0.1', '<DOMINIO>', '<IP-DEL-SERVIDOR>']#" \
-  /opt/powerfin/pos/admin/vite.config.ts
+./scripts/estacion.sh <estacion> hosts
 ```
+
+El script escribe un **drop-in de systemd** para `pos-frontend` y `admin-frontend`
+
+```ini
+# /etc/systemd/system/<unit>.service.d/allowed-hosts.conf
+[Service]
+Environment="VITE_ALLOWED_HOSTS=<PUBLIC_HOST>,<SERVER_LAN>,localhost,127.0.0.1"
+```
+
+recarga systemd y reinicia ambos servicios. Es **idempotente**: si el drop-in ya tiene el valor,
+no toca nada.
+
+> Manual (solo si no podés usar el script): crear el directorio
+> `/etc/systemd/system/<unit>.service.d/`, escribir el `.conf` de arriba, `systemctl daemon-reload`
+> y `systemctl restart <unit>`. La lista del código mantiene los valores de PAUTE como respaldo,
+> así que las estaciones ya instaladas no cambian.
 
 ### 9.4 Servicio
 

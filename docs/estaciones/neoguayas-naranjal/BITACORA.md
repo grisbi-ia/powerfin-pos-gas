@@ -5,6 +5,42 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-02 — Admin bloqueado por Vite: `Blocked request. This host is not allowed`
+
+**Síntoma**: `https://neoguayas-naranjal.apx5.com:8443` (Admin) devolvía el texto de Vite
+*Blocked request. This host ("neoguayas-naranjal.apx5.com") is not allowed. To allow this host, add
+it to `server.allowedHosts` in vite.config.js.* El POS sí abría porque se usa por **IP**
+(`https://192.168.0.25`), y Vite siempre permite localhost e IPs.
+
+**Causa**: `admin/vite.config.ts` tenía la lista **hardcodeada con los hosts de PAUTE**
+(`neoguayas-paute.apx5.com`, `192.168.1.25`, …). El dominio de Naranjal no estaba. Vite ≥5.4.12
+aplica esa lista para evitar DNS rebinding.
+
+**Arreglo (v0.44.1, en el repo)**: la lista se arma con los valores de PAUTE como respaldo **+
+`VITE_ALLOWED_HOSTS`** (coma-separada). El POS hace lo mismo. Nueva acción
+`scripts/estacion.sh <estacion> hosts` que escribe el drop-in
+`/etc/systemd/system/{pos,admin}-frontend.service.d/allowed-hosts.conf` a partir de la ficha
+(`PUBLIC_HOST` + `SERVER_LAN`), recarga systemd y reinicia ambos servicios. Ya no se edita un
+archivo del repo en el servidor.
+
+**Deploy**: `deploy admin frontend` + `estacion.sh neoguayas-naranjal hosts`. El script de deploy
+ahora copia `vite.config.ts` / `svelte.config.js` del POS a la **raíz** del proyecto (antes no los
+enviaba).
+
+**Verificado** (desde un equipo de la LAN):
+`https://neoguayas-naranjal.apx5.com:8443` → **200** (`<title>Powerfin GAS - Admin</title>`),
+`https://neoguayas-naranjal.apx5.com` → **200**, sin “Blocked request”. Por IP sigue funcionando.
+
+**Bug de paso**: `apply_file` del script no verificaba el `tee`; al no existir el directorio del
+drop-in, `tee` fallaba y el script igual decía “aplicado”. Ahora aborta con mensaje, y `action_hosts`
+hace `mkdir -p` antes de escribir.
+
+**Nota para el túnel**: el vhost tiene `allow 192.168.0.0/24; deny all;`. Cuando se publique por
+Cloudflare Tunnel, las peticiones de `cloudflared` llegan desde `127.0.0.1` y serían **403**: habrá
+que agregar `allow 127.0.0.1;` (o el rango del túnel) a ese vhost.
+
+---
+
 ## 2026-12-01 — “Resumen de Turno” roto con saldo CERO (`-0.0` como string)
 
 **Síntoma**: `mrobles` entregó todo su efectivo a un compañero y quedó en cero; al abrir el

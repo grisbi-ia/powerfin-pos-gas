@@ -1,5 +1,34 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 Admin bloqueado por Vite (`Blocked request`) — v0.44.1 — 2026-12-02
+
+El Admin de Naranjal no abría por dominio: `admin/vite.config.ts` traía
+`allowedHosts` **hardcodeado con los hosts de PAUTE**, y Vite (≥5.4.12 / 6.x) rechaza cualquier
+`Host` no declarado. El POS no lo sufría porque se usa por **IP** (Vite siempre permite IPs y
+localhost).
+
+**Arreglo**: la lista se compone con los valores de PAUTE como respaldo **+ `VITE_ALLOWED_HOSTS`**
+(coma-separada), en `admin/` y en `pos/`. Nueva acción:
+
+```bash
+./scripts/estacion.sh <estacion> hosts    # escribe el drop-in de systemd desde la ficha
+```
+
+Escribe `/etc/systemd/system/{pos,admin}-frontend.service.d/allowed-hosts.conf` con
+`Environment="VITE_ALLOWED_HOSTS=<PUBLIC_HOST>,<SERVER_LAN>,localhost,127.0.0.1"`, recarga systemd y
+reinicia ambos. Idempotente. Documentado en `docs/INSTALL.md` §9.3.
+
+**Verificado en Naranjal**: `https://neoguayas-naranjal.apx5.com:8443` → 200
+(`<title>Powerfin GAS - Admin</title>`) y `https://neoguayas-naranjal.apx5.com` → 200, sin
+“Blocked request”. Por IP sigue igual.
+
+**Dos cosas detectadas en el camino**
+- `apply_file` **no verificaba el `tee`**: si el directorio del drop-in no existía, `tee` fallaba y
+  el script igual decía “aplicado”. Corregido (aborta) y `action_hosts` hace `mkdir -p`.
+- **Para el túnel de Cloudflare**: el vhost tiene `allow 192.168.0.0/24; deny all;`. Las peticiones
+  de `cloudflared` llegan desde `127.0.0.1` → **403**. Habrá que agregar `allow 127.0.0.1;` al
+  publicar el dominio (pendiente, no se tocó).
+
 ## 🆕 Colores fijos por producto en el POS (v0.44.0) — 2026-12-02
 
 **Pedido**: en la selección de producto las tarjetas deben ir pintadas por combustible —
