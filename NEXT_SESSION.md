@@ -143,7 +143,7 @@ negativo serializa como `"-198.0"` y no se convierte → el frontend hace
 **Arreglo**: agregar `-?` a la regex (`r'"-?(?:0|[1-9]\d*)(?:\.\d+)"'`) y, por las dudas, hacer
 `Number(...)` defensivo en el `fmt()` de `cash/summary/+page.svelte`.
 
-### Bug 3 — Reimpresión del recibo de turno devuelve 500 si el turno está abierto
+### Bug 3 — Reimpresión del recibo de turno devuelve 500 si el turno está abierto — RESUELTO (v0.42.4)
 
 **Evidencia**: `GET /api/pos/shifts/1/receipt-data` → 500.
 
@@ -155,8 +155,20 @@ pydantic ValidationError: closed_at — Input should be a valid datetime, input=
 **Causa**: el schema `CloseShiftResponse` exige `closed_at: datetime`, pero un turno **abierto** lo
 tiene en `NULL`. El endpoint se usa desde `history/+page.svelte` (reimprimir recibo).
 
-**Arreglo**: `closed_at: datetime | None = None` en el schema (o devolver 409 con mensaje claro
-"el turno está abierto"). Con el turno cerrado funciona bien.
+**Arreglo (v0.42.4)**: el endpoint devuelve **409** con mensaje explícito —«El turno sigue abierto:
+no hay recibo de cierre para reimprimir. Cierra el turno primero.»— en vez de 500. Se hizo en el
+endpoint, no en el schema: un turno abierto **no tiene** recibo de cierre, así que relajar
+`closed_at` habría inventado un dato. También cubre el estado inconsistente `status=CLOSED` con
+`closed_at=NULL` (seguía reventando). El POS ahora muestra el `detail` real del backend
+(`errorDetail()` en `powerfin.ts`) en vez de un texto genérico.
+
+**Alcance**: bug **latente de API**, no de UI. En PAUTE no se dispara: la pantalla de historial solo
+ofrece «Reimprimir cierre de turno» cuando el turno está `CLOSED` y el turno de respaldo también se
+filtra por `CLOSED` (`history/+page.svelte:33,337`). Apareció llamando el endpoint a mano durante la
+validación de la BD local de Naranjal.
+
+**Tests**: `pos_backend/tests/test_api_shift_receipt.py` (5): abierto → 409, cerrado → 200 con el
+mismo instante de cierre, `CLOSED` sin `closed_at` → 409, turno inexistente → 404, sin token → 401.
 
 ---
 

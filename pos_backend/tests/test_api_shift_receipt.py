@@ -1,0 +1,110 @@
+"""Tests for GET /api/pos/shifts/{id}/receipt-data (reprint of the close receipt).
+
+Regression guard for the Naranjal bug: an OPEN shift has closed_at = NULL, which
+the response schema cannot represent. It used to blow up with a Pydantic
+ValidationError inside the handler (a bare 500). The endpoint must now refuse
+explicitly with 409 and a message the dispatcher can act on.
+"""
+
+from datetime import datetime
+
+from sqlalchemy import select
+
+from app.models.shift import Shift
+
+
+def _parse_iso(value: str) -> datetime:
+    """Parse an ISO instant, accepting both 'Z' (DB read) and '-05:00' (in-memory)."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _dispatcher_headers():
+    from app.services.auth_service import create_access_token
+    token = create_access_token(2, "carlos")
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _open_shift(client) -> int:
+    resp = await client.post(
+        "/api/pos/shifts/open",
+        headers=_dispatcher_headers(),
+        json={"opening_cash": 0},
+    )
+    assert resp.status_code == 201
+    return resp.json()["shift_id"]
+
+
+class TestShiftReceiptData:
+    async def test_open_shift_returns_409_not_500(self, client):
+        """A shift that is still open has no close receipt to reprint."""
+        shift_id = await _open_shift(client)
+
+        resp = await client.get(
+            f"/api/pos/shifts/{shift_id}/receipt-data",
+            headers=_dispatcher_headers(),
+        )
+
+        assert resp.status_code == 409, resp.text
+        detail = resp.json()["detail"]
+        assert "abierto" in detail
+        assert "Cierra el turno" in detail
+
+    async def test_closed_shift_returns_receipt_data(self, client, db):
+        """The happy path keeps working: the receipt carries the close moment."""
+        shift_id = await _open_shift(client)
+
+        close_resp = await client.post(
+            f"/api/pos/shifts/{shift_id}/close",
+            headers=_dispatcher_headers(),
+            json={},
+        )
+        assert close_resp.status_code == 200
+        closed_at = close_resp.json()["closed_at"]
+
+        resp = await client.get(
+            f"/api/pos/shifts/{shift_id}/receipt-data",
+            headers=_dispatcher_headers(),
+        )
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["shift_id"] == shift_id
+        # Same instant as the close, so the reprint keeps the original date/time
+        # (the two representations differ: in-memory tz offset vs UTC from the DB)
+        assert _parse_iso(data["closed_at"]) == _parse_iso(closed_at)
+        assert data["accounting_cash_code"] == "Carlos Sarmiento"
+
+    async def test_closed_flag_without_closed_at_returns_409(self, client, db):
+        """Inconsistent row (status CLOSED, closed_at NULL) must not 500 either."""
+        shift_id = await _open_shift(client)
+
+        shift = (
+            await db.execute(select(Shift).where(Shift.shift_id == shift_id))
+        ).scalar_one()
+        shift.status = "CLOSED"
+        shift.closed_at = None
+        await db.commit()
+
+        resp = await client.get(
+            f"/api/pos/shifts/{shift_id}/receipt-data",
+            headers=_dispatcher_headers(),
+        )
+
+        assert resp.status_code == 409, resp.text
+        assert "abierto" in resp.json()["detail"]
+
+    async def test_unknown_shift_returns_404(self, client):
+        resp = await client.get(
+            "/api/pos/shifts/999999/receipt-data",
+            headers=_dispatcher_headers(),
+        )
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Turno no encontrado"
+
+    async def test_requires_authentication(self, client):
+        shift_id = await _open_shift(client)
+
+        resp = await client.get(f"/api/pos/shifts/{shift_id}/receipt-data")
+
+        assert resp.status_code == 401

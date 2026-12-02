@@ -531,7 +531,7 @@ caja fuerte). Ese negativo destapó el **bug 2** ("Resumen de Turno" en blanco).
 2. `current_balance` negativo llega como **string** (la regex del middleware no acepta `-`) → la
    pantalla de resumen explota.
 3. `receipt-data` devuelve 500 si el turno está **abierto** (`closed_at` nulo contra un schema que
-   exige datetime).
+   exige datetime). → **resuelto en v0.42.4**: 409 explícito (ver `NEXT_SESSION.md`, Bug 3).
 
 ---
 

@@ -360,6 +360,15 @@ Ready for production integration with POS frontend.
       ⚠️ Antes de desplegar este backend en PAUTE hay que insertar las 5 filas
       `datago_*`: sin `datago_enabled=true` la consulta queda deshabilitada. Ver
       `docs/IDENTITY_API.md`.
+- [x] v0.42.0 → v0.42.3: instalación por estación (`ESTACION.env` + `scripts/estacion.sh`),
+      runbook `docs/ACTUALIZACION.md`, referencia de pago topada a 100 caracteres y **decimales
+      negativos** serializados como número (la regex del `DecimalFixMiddleware` no aceptaba `-`,
+      y `-0.0` como string rompía el Resumen de Turno y salía impreso como `-0.00`).
+- [x] v0.42.4: `GET /api/pos/shifts/{id}/receipt-data` con turno **abierto** devuelve **409**
+      explícito («el turno sigue abierto») en vez de **500** (`closed_at` nulo contra un schema
+      `datetime`), y también cubre `status=CLOSED` con `closed_at=NULL`. El POS muestra el `detail`
+      real del backend. Era un bug **latente de API** (la UI solo ofrece reimpresión de turnos
+      `CLOSED`). 5 tests nuevos (`test_api_shift_receipt.py`) → **623** backend.
 
 **Próximas tareas (fuente viva: NEXT_SESSION.md).**
 - [x] **2026-09-13**: `scripts/limpiar_ids_invalidos.py --apply` ejecutado → **198 clientes**

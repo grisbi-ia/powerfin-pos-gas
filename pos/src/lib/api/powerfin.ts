@@ -414,7 +414,7 @@ export async function getShiftReceiptData(
 	const res = await fetch(powerfinUrl(`/api/pos/shifts/${shiftId}/receipt-data`), {
 		headers: { Authorization: `Bearer ${token}` }
 	});
-	if (!res.ok) throw new Error('Error consultando datos de cierre');
+	if (!res.ok) throw new Error(await errorDetail(res, 'Error consultando datos de cierre'));
 	return res.json();
 }
 

@@ -314,11 +314,25 @@ async def get_shift_receipt_data(
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
-    """Get shift close receipt data for reprinting (any authenticated user)."""
+    """Get shift close receipt data for reprinting (any authenticated user).
+
+    Only a CLOSED shift has a close receipt. An open shift has closed_at = NULL,
+    which the response schema cannot represent (it used to raise a Pydantic
+    ValidationError, i.e. a bare 500). Refuse explicitly instead.
+    """
     result = await db.execute(select(Shift).where(Shift.shift_id == shift_id))
     shift = result.scalar_one_or_none()
     if not shift:
         raise HTTPException(status_code=404, detail="Turno no encontrado")
+
+    if shift.status != "CLOSED" or shift.closed_at is None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "El turno sigue abierto: no hay recibo de cierre para reimprimir. "
+                "Cierra el turno primero."
+            ),
+        )
 
     # Recompute financial summary from DB (same queries as close_shift)
     summary = await _compute_shift_summary(db, shift_id)
