@@ -11,6 +11,7 @@ from app.api.deps import get_current_user
 from app.database import get_db
 from app.models import CashMovement, Dispatch, DispatchPayment, PaymentMethod, Shift, Transfer
 from app.models.user import User
+from app.services.money import money
 from app.schemas import (
     CashMovementResponse,
     CashSummaryResponse,
@@ -242,24 +243,28 @@ async def get_cash_summary(
         .group_by(PaymentMethod.name)
     )
     non_cash_sales = [
-        {"payment_method": row[0], "total": round(float(row[1]), 2)}
+        {"payment_method": row[0], "total": money(row[1])}
         for row in non_cash_result.all()
     ]
 
     opening = float(shift.opening_cash)
     balance = opening + float(income or 0) + float(sales_cash or 0) - float(expense or 0) - float(deposits or 0) - float(transfers_out or 0) - float(safe_drops or 0)
 
+    # `money()` en todos los campos: el cálculo es en float, así que un saldo que
+    # debería ser 0 puede quedar en -1e-16 y `round()` lo deja como **-0.0**.
+    # Ese -0.0 se serializaba como el string "-0.0", el POS hacía `.toFixed()`
+    # sobre un string y la pantalla del resumen se rompía (bug 2026-12-01).
     return CashSummaryResponse(
         shift_id=shift_id,
-        opening_cash=opening,
-        current_balance=round(balance, 2),
-        total_income=round(income, 2),
-        total_expense=round(expense, 2),
-        total_deposits=round(deposits, 2),
-        total_sales_cash=round(sales_cash, 2),
-        total_transfers_received=round(transfers_received, 2),
-        total_transfers_sent=round(transfers_out, 2),
-        total_safe_drops=round(safe_drops, 2),
+        opening_cash=money(opening),
+        current_balance=money(balance),
+        total_income=money(income),
+        total_expense=money(expense),
+        total_deposits=money(deposits),
+        total_sales_cash=money(sales_cash),
+        total_transfers_received=money(transfers_received),
+        total_transfers_sent=money(transfers_out),
+        total_safe_drops=money(safe_drops),
         non_cash_sales=non_cash_sales,
     )
 

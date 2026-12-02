@@ -57,6 +57,7 @@ reconecta solo en ~10 s).
 |---|---|
 | **DATAGO parametrizado** (`datago_*` en `system_config` + `X-API-Key`) | **ALTO**: sin las filas, la consulta de identidad queda **deshabilitada** (el POS pide los datos a mano). No rompe la venta, pero se pierde el autocompletado. |
 | Lookup de personas: `ON CONFLICT` por columnas | ninguno (funciona con el nombre de restricción que tiene PAUTE) |
+| **Decimales negativos → número** (resumen de turno y `running_balance`) | **Bajo**, pero es el que más se nota: sin él, PAUTE seguirá mostrando la pantalla rota en turnos con saldo negativo o cero (`-0.0` llegaba como string). Verificar después del deploy con un turno de saldo negativo. |
 | `types.ts` (`external_lookup_disabled`) | ninguno: es solo un tipo de TypeScript |
 
 ## Paso 0 — acceso desde la máquina de desarrollo (bloqueante)

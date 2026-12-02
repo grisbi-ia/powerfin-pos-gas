@@ -5,6 +5,45 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-01 — “Resumen de Turno” roto con saldo CERO (`-0.0` como string)
+
+**Síntoma**: `mrobles` entregó todo su efectivo a un compañero y quedó en cero; al abrir el
+**Resumen del Turno** la pantalla se rompía y no dejaba avanzar. El ticket de cierre (impreso tras
+recargar) salía con **`-0.00`**.
+
+**Causa (una sola, para los dos síntomas)**: el resumen se calcula con **floats**; cuando el saldo
+real es 0 la resta deja `-2.7e-17` y `round(..., 2)` lo convierte en **`-0.0`**. Pydantic serializa
+el Decimal como texto, y el middleware que convierte esos textos a números **no aceptaba el signo
+menos** (`r'"(?:0|[1-9]\d*)(?:\.\d+)"'`). Resultado:
+
+```
+"current_balance": "-0.0"      ← STRING
+```
+
+El POS hace `v.toFixed(2)` sobre ese valor → `TypeError` → Svelte rompe la vista. Y como un número
+en JS nunca imprime `-0.00` (`(-0.0).toFixed(2)` = `"0.00"`, `JSON.stringify(-0.0)` = `0`), el
+`-0.00` del ticket solo podía venir de ese **string**.
+
+**Corregido** (3 capas)
+
+| Capa | Cambio |
+|---|---|
+| `app/main.py` | regex → `r'"-?(?:0|[1-9]\d*)(?:\.\d+)"'` (los negativos también se convierten) |
+| `app/api/cash.py` | nuevo `app/services/money.py`: redondea a centavos y **normaliza `-0.0` → `0.0`** (mismo redondeo que antes, solo quita el signo del cero) |
+| POS `cash/summary` | `fmt()` con `Number(...)` defensivo: un string nunca más rompe la página |
+
+**Verificado**
+
+- Antes: `"current_balance": "-0.0"` (string) · Después en el servidor: `0.0` (float), **cero strings numéricos** en el JSON.
+- 3 tests nuevos de API; se comprobó que **fallan** con el código anterior (`'-25.50'` llegaba como string) y pasan con el arreglo. También se corrigió de paso `running_balance` de los movimientos de caja, que tenía el mismo defecto.
+- Subconjunto afectado: **102 tests** en verde · `svelte-check` 0 errores.
+
+> **PAUTE**: recibe este mismo arreglo con el próximo deploy del backend (ver `docs/ACTUALIZACION.md`).
+> No se tocó el flujo de cierre de turno (`shifts.py`): no había evidencia de que estuviera mal y
+> no se arriesga ese camino sin necesidad.
+
+---
+
 ## 2026-12-01 — Configuración de estación centralizada: `ESTACION.env` + `scripts/estacion.sh`
 
 **Problema**: configurar una estación obligaba a editar a mano **cinco** sitios: el unit de

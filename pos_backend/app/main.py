@@ -31,11 +31,16 @@ from app.services.dispatch_cleanup import run_cleanup_loop
 # the quotes around them.
 # ═══════════════════════════════════════════════════════════
 
-_DECIMAL_RE = re.compile(r'"(?:0|[1-9]\d*)(?:\.\d+)"')
+_DECIMAL_RE = re.compile(r'"-?(?:0|[1-9]\d*)(?:\.\d+)"')
 
 
 def _fix_decimal_strings(body: bytes) -> bytes:
-    """Replace all "123.45" strings in JSON with unquoted 123.45."""
+    """Replace all "123.45" / "-0.0" strings in JSON with unquoted numbers.
+
+    The leading `-?` matters: Pydantic serializes a negative Decimal as a string
+    too. Without it, a balance of -0.0 stayed as the string "-0.0", the POS called
+    `.toFixed()` on a string and the shift-summary page crashed (2026-12-01).
+    """
     text = body.decode("utf-8", errors="replace")
     # Replace quoted number-like strings with bare numbers
     fixed = _DECIMAL_RE.sub(

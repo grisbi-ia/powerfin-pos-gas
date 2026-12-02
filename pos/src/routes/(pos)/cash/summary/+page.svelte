@@ -14,8 +14,11 @@
 		? summary.total_sales_cash + (summary.non_cash_sales ?? []).reduce((s: number, n) => s + n.total, 0)
 		: 0;
 
-	function fmt(v: number): string {
-		return '$ ' + v.toFixed(2);
+	function fmt(v: number | string | null | undefined): string {
+		// `Number()` defensivo: la API ya devuelve números, pero si algún día
+		// llegara un string (p.ej. "-0.0" de un Decimal) esto no rompe la página.
+		const n = Number(v);
+		return '$ ' + (Number.isFinite(n) ? n : 0).toFixed(2);
 	}
 
 	onMount(async () => {
