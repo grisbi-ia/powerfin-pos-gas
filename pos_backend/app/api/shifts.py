@@ -591,6 +591,15 @@ async def get_shift_dispatches(
         for did, pname in pay_result:
             pay_method_map[did] = pname
 
+    # Cashier of this shift (the ticket's "CAJERO"). Without it a reprint from
+    # history printed "CAJERO:" empty, because the field never reached the POS.
+    from app.models.user import User as UserModel
+    cashier_name = await db.scalar(
+        select(UserModel.name)
+        .join(Shift, Shift.user_id == UserModel.user_id)
+        .where(Shift.shift_id == shift_id)
+    ) or ""
+
     # Build contract code lookup (for credit dispatches)
     contract_ids = [d.credit_contract_id for d in dispatches if d.credit_contract_id]
     contract_map = {}
@@ -628,6 +637,7 @@ async def get_shift_dispatches(
             "status": d.status,
             "created_at": d.created_at.isoformat() if d.created_at else None,
             "shift_id": d.shift_id,
+            "cashier_name": cashier_name,
             "authorized_by_user_id": d.authorized_by_user_id,
             "final_amount": float(d.total or 0),
             "final_volume": str(detail_map[d.dispatch_id].quantity) if d.dispatch_id in detail_map and detail_map[d.dispatch_id].quantity else None,

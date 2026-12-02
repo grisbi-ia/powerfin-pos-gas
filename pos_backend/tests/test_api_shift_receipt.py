@@ -7,9 +7,12 @@ explicitly with 409 and a message the dispatcher can act on.
 """
 
 from datetime import datetime
+from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 
+from app.models.dispatch import Dispatch
 from app.models.shift import Shift
 
 
@@ -108,3 +111,41 @@ class TestShiftReceiptData:
         resp = await client.get(f"/api/pos/shifts/{shift_id}/receipt-data")
 
         assert resp.status_code == 401
+
+
+class TestShiftDispatchesPayload:
+    """The history screen reprints tickets from this list.
+
+    The ticket prints `CAJERO` from it, so the field has to be there — it was
+    missing and every reprint showed "CAJERO:" empty.
+    """
+
+    @pytest.mark.asyncio
+    async def test_includes_cashier_name(self, client, db):
+        shift_id = await _open_shift(client)
+
+        db.add(Dispatch(
+            order_id="OV-TEST-CASHIER",
+            shift_id=shift_id,
+            dispenser_id=1,
+            hose_id=1,
+            dispatch_type_id=1,
+            status="COLLECTED",
+            total=Decimal("0.50"),
+            subtotal=Decimal("0.43"),
+            tax_amount=Decimal("0.07"),
+            created_at=datetime.now(),
+        ))
+        await db.commit()
+
+        resp = await client.get(
+            f"/api/pos/shifts/{shift_id}/dispatches",
+            headers=_dispatcher_headers(),
+        )
+
+        assert resp.status_code == 200, resp.text
+        rows = resp.json()
+        assert len(rows) == 1
+        # The shift belongs to the authenticated dispatcher (user 2)
+        assert rows[0]["shift_id"] == shift_id
+        assert rows[0]["cashier_name"] == "Carlos Sarmiento"

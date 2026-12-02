@@ -29,6 +29,11 @@ separadora** (con `ESC 2` el salto natural ya deja aire; antes se sumaban los do
 **líneas de relleno `.`** del bloque de firma (FIRMA / RECIBIDO POR / CEDULA), que existían para
 simular interlineado cuando el pitch era 0. Tests: FusionBridge **81**.
 
+**v0.45.5**: (a) espacio real para la firma con el tag `[FEED n]` (`ESC d n`) → `[FEED 3]` antes de
+`FIRMA:`, sin puntos visibles; (b) en la reimpresión el ticket salía con **`CAJERO:` vacío** porque
+`GET /api/pos/shifts/{id}/dispatches` **no devolvía `cashier_name`** (el `TURNO` sí estaba bien). Se
+agregó el campo al payload, tomado del dueño del turno. Tests: backend **645**, FusionBridge **83**.
+
 **Pendiente si aún se ve chico**: pasar a Font A (`ESC M 0`) obliga a bajar `COLUMNS` de 50 a 42–48
 (Font A da 48 columnas y las separadoras se envolverían), y conviene el perfil por impresora
 (`dispensers.printer_profile`) para no tocar código por modelo.

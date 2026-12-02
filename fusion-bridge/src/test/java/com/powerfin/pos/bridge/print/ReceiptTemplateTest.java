@@ -200,6 +200,32 @@ class ReceiptTemplateTest {
     }
 
     @Test
+    void render_creditBlockFeedsSpaceForTheSignature() {
+        // ESC d n = print and feed n lines: real blank paper for a signature,
+        // without the filler dot lines that used to fake vertical space.
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.contractCode = "IC-CNT-2026- 006/RG6";
+
+        byte[] receipt = renderer.render(data);
+
+        assertTrue(containsSequence(receipt, new byte[] { 0x1B, 'd', 3 }),
+                "The signature block must feed 3 blank lines before FIRMA");
+    }
+
+    @Test
+    void render_noFeedTagWhenThereIsNoCreditBlock() {
+        ReceiptBuilder.FuelReceiptData data = minimalData();
+        data.contractCode = null;
+
+        byte[] receipt = renderer.render(data);
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+
+        assertFalse(text.contains("[FEED"), "Template tags must never be printed");
+        assertFalse(containsSequence(receipt, new byte[] { 0x1B, 'd', 3 }),
+                "A cash sale must not add signature space");
+    }
+
+    @Test
     void render_separatorsAreNotPrecededByABlankLine() {
         // The renderer used to emit an extra LF before every dashed separator.
         // With ESC 2 (default pitch) that doubled the gap above the dashes.
@@ -220,20 +246,25 @@ class ReceiptTemplateTest {
         data.contractCode = "IC-CNT-2026- 006/RG6";
 
         byte[] receipt = renderer.render(data);
-        String[] lines = new String(receipt, java.nio.charset.StandardCharsets.UTF_8).split("\n");
+        String text = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
 
-        int firma = -1;
-        for (int i = 0; i < lines.length; i++) {
-            if (lines[i].startsWith("FIRMA:")) { firma = i; break; }
-        }
+        int firma = text.indexOf("FIRMA:");
+        int recibido = text.indexOf("RECIBIDO POR:");
+        int cedula = text.indexOf("CEDULA:");
+        int contrato = text.indexOf("CONTRATO:");
+
         assertTrue(firma > 0, "The credit block must still print the signature lines");
+        assertTrue(recibido > firma && cedula > recibido && contrato > cedula,
+                "Signature lines must keep their order");
 
-        String next = lines[firma + 1].trim();
-        assertTrue(next.startsWith("RECIBIDO POR:"),
-                "No filler dot line between FIRMA and RECIBIDO POR (found: '" + next + "')");
-        assertTrue(lines[firma + 2].trim().startsWith("CEDULA:"),
-                "No filler dot line between RECIBIDO POR and CEDULA");
-        assertTrue(lines[firma + 3].trim().startsWith("CONTRATO:"));
+        // No line containing just a dot between the signature lines
+        for (String between : new String[] {
+                text.substring(firma, recibido),
+                text.substring(recibido, cedula),
+                text.substring(cedula, contrato) }) {
+            assertFalse(between.contains("\n.\n"),
+                    "Filler dot lines must be gone (found: '" + between.trim() + "')");
+        }
     }
 
     @Test

@@ -235,6 +235,15 @@ public class TemplateRenderer {
         try {
             if (line.trim().equals("[CUT]")) { writeCut(out); return; }
 
+            // [FEED n] — blank vertical space without dots: ESC d n prints the
+            // buffer and feeds n lines at the current line spacing. Used for the
+            // signature area (blank lines in the template are skipped).
+            if (line.trim().matches("\\[FEED\\s+\\d{1,2}\\]")) {
+                int n = Integer.parseInt(line.replaceAll("\\D", ""));
+                try { out.write(new byte[] { ESC, 'd', (byte) n }); } catch (IOException ignored) { }
+                return;
+            }
+
             boolean bold = false;
             boolean center = false;
 
@@ -683,6 +692,7 @@ SUBTOTAL: $ {{subtotal}}
 ===
 FORMA DE PAGO: {{payment_method}}
 {#credit}---
+[FEED 3]
 FIRMA: ____________________________
 RECIBIDO POR: ______________________
 CEDULA: ____________________________
