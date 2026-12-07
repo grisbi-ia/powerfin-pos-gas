@@ -262,6 +262,8 @@ export interface CloseShiftResponse {
 	cash_transfers_in_count: number;
 	cash_safe_drops: number;
 	cash_safe_drops_count: number;
+	/** Efectivo esperado en caja, calculado por el backend. */
+	total_cash: number;
 	sales_cash: number;
 	sales_cash_count: number;
 	non_cash_sales: { method_code: string; method_name: string; total: number; count: number }[];

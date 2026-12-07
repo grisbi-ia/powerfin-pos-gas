@@ -162,18 +162,26 @@ Tabla `cash_movements`. Cada movimiento tiene un `type` y un `running_balance`.
 | `TRANSFER_OUT` | Resta | **−** | Efectivo enviado a otro cajero |
 | `DEPOSIT` | Resta | **−** | Depósito bancario |
 
-### 3.2 Agrupación del backend
+### 3.2 Rubros del backend (uno por tipo)
 
-El backend (`_compute_shift_summary`) agrupa `INCOME + TRANSFER_IN` en un solo
-rubro llamado `income`:
+El backend (`_compute_shift_summary`) consulta **un rubro por tipo**. `INCOME` y
+`TRANSFER_IN` están **separados** a propósito:
 
 ```python
-income = await db.scalar(
-    select(func.coalesce(func.sum(CashMovement.amount), 0))
-    .where(CashMovement.shift_id == shift_id,
-           CashMovement.type.in_(["INCOME", "TRANSFER_IN"]))
-)
+income = ...   # type == "INCOME"       -> "Ingresos de dinero"
+transfers_recv_amount = ...  # type == "TRANSFER_IN"  -> "Transferencias recibidas"
 ```
+
+> **Historial (v0.46.1).** Hasta v0.46.0 el backend sumaba
+> `INCOME + TRANSFER_IN` en un solo `income`, y además reportaba
+> `transfers_recv_amount` por separado. Resultado: el *Resumen de Caja* mostraba
+> la transferencia recibida **dos veces** (en INGRESOS y en TRANSFERENCIAS
+> RECIBIDAS) y el POS, al armar el ticket de cierre, sumaba `cash_income` +
+> `cash_transfers_in` → **TOTAL EFECTIVO inflado** en el papel. El saldo en
+> pantalla era correcto solo porque la fórmula sumaba `income` una vez.
+>
+> El efectivo esperado **no cambió**: la transferencia entra una sola vez, ahora
+> en su propio término (`+ transfers_recv`).
 
 Los demás (`EXPENSE`, `DEPOSIT`, `TRANSFER_OUT`, `SAFE_DROP`) se consultan por
 separado.
@@ -182,7 +190,8 @@ separado.
 
 ```sql
 SELECT
-    COALESCE(SUM(CASE WHEN type IN ('INCOME', 'TRANSFER_IN') THEN amount ELSE 0 END), 0) AS income,
+    COALESCE(SUM(CASE WHEN type = 'INCOME'       THEN amount ELSE 0 END), 0) AS income,
+    COALESCE(SUM(CASE WHEN type = 'TRANSFER_IN'  THEN amount ELSE 0 END), 0) AS transfer_in,
     COALESCE(SUM(CASE WHEN type = 'EXPENSE'      THEN amount ELSE 0 END), 0) AS expense,
     COALESCE(SUM(CASE WHEN type = 'DEPOSIT'      THEN amount ELSE 0 END), 0) AS deposit,
     COALESCE(SUM(CASE WHEN type = 'TRANSFER_OUT' THEN amount ELSE 0 END), 0) AS transfer_out,
@@ -198,7 +207,8 @@ WHERE shift_id = :shift_id;
 ```
 efectivo_esperado = opening_cash
                   + ventas_efectivo          (COLLECTED + payment_method_id = 1)
-                  + income                   (INCOME + TRANSFER_IN)
+                  + income                   (solo INCOME)
+                  + transfer_in              (TRANSFER_IN — una sola vez)
                   − expense
                   − deposit
                   − transfer_out
@@ -229,7 +239,8 @@ cash_sales AS (
 ),
 cash_mov AS (
     SELECT
-        COALESCE(SUM(CASE WHEN type IN ('INCOME', 'TRANSFER_IN') THEN amount ELSE 0 END), 0) AS income,
+        COALESCE(SUM(CASE WHEN type = 'INCOME'       THEN amount ELSE 0 END), 0) AS income,
+        COALESCE(SUM(CASE WHEN type = 'TRANSFER_IN'  THEN amount ELSE 0 END), 0) AS transfer_in,
         COALESCE(SUM(CASE WHEN type = 'EXPENSE'      THEN amount ELSE 0 END), 0) AS expense,
         COALESCE(SUM(CASE WHEN type = 'DEPOSIT'      THEN amount ELSE 0 END), 0) AS deposit,
         COALESCE(SUM(CASE WHEN type = 'TRANSFER_OUT' THEN amount ELSE 0 END), 0) AS transfer_out,
@@ -239,23 +250,24 @@ cash_mov AS (
 SELECT
     sb.opening_cash                                                AS caja_inicial,
     cs.total_cash                                                  AS ventas_efectivo,
-    cm.income                                                      AS income_transfer_in,
+    cm.income                                                      AS ingresos,
+    cm.transfer_in                                                 AS transferencias_recibidas,
     cm.expense                                                     AS gastos,
     cm.deposit                                                     AS depositos,
     cm.transfer_out                                                AS transferencias_enviadas,
     cm.safe_drop                                                   AS envios_caja_fuerte,
-    sb.opening_cash + cs.total_cash + cm.income
+    sb.opening_cash + cs.total_cash + cm.income + cm.transfer_in
       - cm.expense - cm.deposit - cm.transfer_out - cm.safe_drop   AS efectivo_esperado,
     sb.closing_cash                                                AS efectivo_declarado,
     sb.closing_cash - (
-        sb.opening_cash + cs.total_cash + cm.income
+        sb.opening_cash + cs.total_cash + cm.income + cm.transfer_in
         - cm.expense - cm.deposit - cm.transfer_out - cm.safe_drop
     )                                                              AS diferencia,
     CASE
-        WHEN sb.closing_cash - (sb.opening_cash + cs.total_cash + cm.income
+        WHEN sb.closing_cash - (sb.opening_cash + cs.total_cash + cm.income + cm.transfer_in
             - cm.expense - cm.deposit - cm.transfer_out - cm.safe_drop) > 0
         THEN 'SOBRANTE'
-        WHEN sb.closing_cash - (sb.opening_cash + cs.total_cash + cm.income
+        WHEN sb.closing_cash - (sb.opening_cash + cs.total_cash + cm.income + cm.transfer_in
             - cm.expense - cm.deposit - cm.transfer_out - cm.safe_drop) < 0
         THEN 'FALTANTE'
         ELSE 'CUADRADO'
@@ -298,8 +310,12 @@ CROSS JOIN cash_mov cm;
    efectivo.** Al cerrar turno, espera ver más despachos que ventas en efectivo
    si hay pendientes de cobro.
 
-4. **`INCOME` y `TRANSFER_IN` se suman en un solo rubro.** El backend los
-   agrupa; las consultas SQL deben hacer lo mismo para que el cuadre coincida.
+4. **`INCOME` y `TRANSFER_IN` son rubros SEPARADOS** (v0.46.1). El backend los
+   consulta por separado y los suma **una vez** en el efectivo esperado
+   (`total_cash`). Las consultas SQL deben hacer lo mismo: sumarlos juntos y
+   además mostrarlos aparte duplica la línea de "Transferencias recibidas".
+   `total_cash` lo calcula el backend (`_compute_shift_summary`) y es lo que el
+   POS imprime: **no recalcular el total en el frontend**.
 
 5. **Nunca contar CANCELLED.** No aportan al conteo, no aportan al efectivo,
    y su `sri_status` es NULL para evitar que lleguen al SRI.

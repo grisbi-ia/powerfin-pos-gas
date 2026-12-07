@@ -68,7 +68,10 @@
 		if (!result || !$config || printing) return;
 		printing = true;
 		const loc = $config.location;
-		const totalCash = result.opening_cash + result.cash_income + result.sales_cash - result.cash_expense - result.cash_deposits - result.cash_transfers_out + result.cash_transfers_in - result.cash_safe_drops;
+		// `total_cash` viene calculado del backend (fuente única: ticket, reimpresión
+		// y sobrante/faltante). Antes se sumaba acá y duplicaba las transferencias
+		// recibidas, porque `cash_income` también las incluía.
+		const totalCash = Number(result.total_cash ?? 0);
 		const totalSales = result.sales_cash + result.non_cash_sales.reduce((s, n) => s + n.total, 0);
 		try {
 			await bridge.printReceipt({
@@ -101,8 +104,10 @@
 					transfersInCount: String(result.cash_transfers_in_count),
 					safeDrops: result.cash_safe_drops.toFixed(2),
 					safeDropsCount: String(result.cash_safe_drops_count),
-					surplus: result.surplus > 0 ? result.surplus.toFixed(2) : '',
-					shortage: result.shortage > 0 ? result.shortage.toFixed(2) : '',
+					// `surplus`/`shortage` son Decimal en el backend: un cero puede llegar
+					// como el string "0" (el middleware solo convierte decimales con punto).
+					surplus: Number(result.surplus ?? 0) > 0 ? Number(result.surplus).toFixed(2) : '',
+					shortage: Number(result.shortage ?? 0) > 0 ? Number(result.shortage).toFixed(2) : '',
 					totalCash: totalCash.toFixed(2),
 					totalSales: totalSales.toFixed(2),
 					nonCashSales: result.non_cash_sales.map(n => ({

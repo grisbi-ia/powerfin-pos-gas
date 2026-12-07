@@ -400,9 +400,14 @@ async def shifts_report(
         )).scalar() or 0
 
         # ── Efectivo Actual = Apertura + Ventas Efectivo + Ingresos − Egresos − Depósitos − Transf − Safe Drops
+        # INCOME only: incoming transfers are added once, below.
         income = (await db.execute(
             select(func.coalesce(func.sum(CashMovement.amount), 0))
-            .where(CashMovement.shift_id == shift.shift_id, CashMovement.type.in_(["INCOME", "TRANSFER_IN"]))
+            .where(CashMovement.shift_id == shift.shift_id, CashMovement.type == "INCOME")
+        )).scalar() or 0
+        transfers_in = (await db.execute(
+            select(func.coalesce(func.sum(CashMovement.amount), 0))
+            .where(CashMovement.shift_id == shift.shift_id, CashMovement.type == "TRANSFER_IN")
         )).scalar() or 0
         expense = (await db.execute(
             select(func.coalesce(func.sum(CashMovement.amount), 0))
@@ -421,7 +426,7 @@ async def shifts_report(
             .where(CashMovement.shift_id == shift.shift_id, CashMovement.type == "SAFE_DROP")
         )).scalar() or 0
 
-        efectivo_actual = round(float(shift.opening_cash or 0) + float(collected_cash) + float(income) - float(expense) - float(deposits) - float(transfers_out) - float(safe_drops), 2)
+        efectivo_actual = round(float(shift.opening_cash or 0) + float(collected_cash) + float(income) + float(transfers_in) - float(expense) - float(deposits) - float(transfers_out) - float(safe_drops), 2)
 
         items.append(ReportShiftItem(
             shift_id=shift.shift_id,
@@ -685,9 +690,14 @@ async def export_shifts(
                    DispatchPayment.payment_method_id == 1)
         )).scalar() or 0
         # Efectivo Actual
+        # INCOME only: incoming transfers are added once, below.
         income_exp = (await db.execute(
             select(func.coalesce(func.sum(CashMovement.amount), 0))
-            .where(CashMovement.shift_id == shift.shift_id, CashMovement.type.in_(["INCOME", "TRANSFER_IN"]))
+            .where(CashMovement.shift_id == shift.shift_id, CashMovement.type == "INCOME")
+        )).scalar() or 0
+        transfers_in_exp = (await db.execute(
+            select(func.coalesce(func.sum(CashMovement.amount), 0))
+            .where(CashMovement.shift_id == shift.shift_id, CashMovement.type == "TRANSFER_IN")
         )).scalar() or 0
         expense_exp = (await db.execute(
             select(func.coalesce(func.sum(CashMovement.amount), 0))
@@ -705,7 +715,7 @@ async def export_shifts(
             select(func.coalesce(func.sum(CashMovement.amount), 0))
             .where(CashMovement.shift_id == shift.shift_id, CashMovement.type == "SAFE_DROP")
         )).scalar() or 0
-        actual_exp = round(float(shift.opening_cash or 0) + float(collected_cash) + float(income_exp) - float(expense_exp) - float(deposits_exp) - float(transfers_out_exp) - float(safe_drops_exp), 2)
+        actual_exp = round(float(shift.opening_cash or 0) + float(collected_cash) + float(income_exp) + float(transfers_in_exp) - float(expense_exp) - float(deposits_exp) - float(transfers_out_exp) - float(safe_drops_exp), 2)
         rows.append([
             str(shift.shift_id), user_name,
             _fmt_date(shift.opened_at),

@@ -321,21 +321,49 @@ Response 404 → no hay turno activo
 
 ```json
 // Request
-{ "closing_cash": 890.50, "notes": "" }
+{ "notes": "", "meter_readings": [] }
 
 // Response 200
 {
-    "shift_id":       45,
-    "closed_at":      "2026-06-01T14:00:00",
-    "opening_cash":   0.00,
-    "closing_cash":   890.50,
-    "expected_cash":  890.50,
-    "difference":     0.00,
-    "total_sales":    12,
-    "total_volume":   487.5,
-    "dispatch_count": 45
+    "shift_id":      45,
+    "opened_at":     "2026-06-01T06:00:00-05:00",
+    "closed_at":     "2026-06-01T14:00:00-05:00",
+    "opening_cash":  100.00,
+    "surplus":       0.00,
+    "shortage":      890.50,
+    "total_sales":   1010.50,
+    "dispatch_count": 45,
+    "cash_income":   0.00,
+    "cash_income_count": 0,
+    "cash_expense":  0.00,
+    "cash_deposits": 0.00,
+    "cash_transfers_out": 0.00,
+    "cash_transfers_in":  50.00,
+    "cash_safe_drops":    0.00,
+    "total_cash":    990.50,
+    "sales_cash":    840.50,
+    "sales_cash_count": 12,
+    "non_cash_sales": [],
+    "meter_readings": []
 }
 ```
+
+`total_cash` = efectivo **esperado** en caja, calculado en el backend
+(`_compute_shift_summary`) — es el número que se imprime en el ticket y contra el que se
+calculan `surplus`/`shortage`:
+
+```
+opening + sales_cash + cash_income + cash_transfers_in
+        − cash_expense − cash_deposits − cash_transfers_out − cash_safe_drops
+```
+
+**El POS no debe recalcular ese total.** Hasta v0.46.0 lo hacía sumando `cash_income` +
+`cash_transfers_in`; como `cash_income` incluía las transferencias, el **TOTAL EFECTIVO del
+ticket salía duplicado** en las transferencias recibidas (v0.46.1). `cash_income` es **solo**
+`INCOME`; las transferencias recibidas van en `cash_transfers_in` (una sola vez en la fórmula).
+
+> `GET /api/pos/shifts/{shiftId}/receipt-data` devuelve la misma estructura (incluido
+> `total_cash`), para que la reimpresión del cierre sea idéntica al original.
 
 ---
 

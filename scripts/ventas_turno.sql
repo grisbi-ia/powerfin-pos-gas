@@ -101,7 +101,8 @@ ORDER BY total_usd DESC;
 -- Fórmula (coincide con _compute_shift_summary en shifts.py):
 --   efectivo_esperado = caja_inicial
 --                     + ventas_en_efectivo (COLLECTED + payment_method_id=1)
---                     + income (INCOME + TRANSFER_IN agrupados)
+--                     + income (solo INCOME)
+--                     + transfer_in (TRANSFER_IN, una sola vez)
 --                     - expense
 --                     - deposit
 --                     - transfer_out
@@ -126,9 +127,11 @@ cash_sales AS (
 ),
 cash_movements AS (
     -- Agrupa movimientos de caja por tipo (coincide con _compute_shift_summary)
-    -- INCOME + TRANSFER_IN se suman en un solo rubro "income" como hace el backend
+    -- INCOME y TRANSFER_IN van SEPARADOS (v0.46.1): sumarlos juntos Y mostrarlos
+    -- aparte duplicaba la línea de "Transferencias recibidas".
     SELECT
-        COALESCE(SUM(CASE WHEN type IN ('INCOME', 'TRANSFER_IN') THEN amount ELSE 0 END), 0) AS total_income,
+        COALESCE(SUM(CASE WHEN type = 'INCOME'        THEN amount ELSE 0 END), 0) AS total_income,
+        COALESCE(SUM(CASE WHEN type = 'TRANSFER_IN'   THEN amount ELSE 0 END), 0) AS total_transfer_in,
         COALESCE(SUM(CASE WHEN type = 'EXPENSE'       THEN amount ELSE 0 END), 0) AS total_expense,
         COALESCE(SUM(CASE WHEN type = 'SAFE_DROP'     THEN amount ELSE 0 END), 0) AS total_safe_drop,
         COALESCE(SUM(CASE WHEN type = 'TRANSFER_OUT'  THEN amount ELSE 0 END), 0) AS total_transfer_out,
@@ -142,7 +145,8 @@ SELECT
     '💰 CUADRE DE CAJA'                       AS concepto,
     sb.opening_cash                           AS caja_inicial,
     cs.total_cash                             AS ventas_efectivo,
-    cm.total_income                           AS income_transfer_in,
+    cm.total_income                           AS ingresos,
+    cm.total_transfer_in                      AS transferencias_recibidas,
     cm.total_expense                          AS gastos_salidas,
     cm.total_deposit                          AS depositos_bancarios,
     cm.total_transfer_out                     AS enviado_transferencias,
@@ -151,6 +155,7 @@ SELECT
     (sb.opening_cash
       + cs.total_cash
       + cm.total_income
+      + cm.total_transfer_in
       - cm.total_expense
       - cm.total_deposit
       - cm.total_transfer_out
@@ -162,6 +167,7 @@ SELECT
         sb.opening_cash
         + cs.total_cash
         + cm.total_income
+        + cm.total_transfer_in
         - cm.total_expense
         - cm.total_deposit
         - cm.total_transfer_out
@@ -172,6 +178,7 @@ SELECT
             sb.opening_cash
             + cs.total_cash
             + cm.total_income
+            + cm.total_transfer_in
             - cm.total_expense
             - cm.total_deposit
             - cm.total_transfer_out
@@ -181,6 +188,7 @@ SELECT
             sb.opening_cash
             + cs.total_cash
             + cm.total_income
+            + cm.total_transfer_in
             - cm.total_expense
             - cm.total_deposit
             - cm.total_transfer_out

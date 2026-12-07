@@ -373,6 +373,16 @@ Ready for production integration with POS frontend.
       `powerfin-gas` sin la contraseña de PostgreSQL hardcodeada (lee `backend/.env`) y con
       soporte root/sin `sudo`; watchdog del bridge tratando **503 como DEGRADED** (no cuelgue;
       solo `000` cuenta); `psycopg2-binary` (driver sync de Alembic); volcado inicial de Naranjal.
+- [x] **2026-12-06 (v0.46.1)**: **cuadre de caja: la transferencia recibida ya no se cuenta dos
+      veces.** `_compute_shift_summary` sumaba `INCOME + TRANSFER_IN` en `income` y además
+      reportaba `transfers_recv_amount` aparte → el *Resumen de Caja* mostraba el monto en
+      INGRESOS y en TRANSFERENCIAS RECIBIDAS, y el POS, al imprimir el cierre, sumaba
+      `cash_income + cash_transfers_in` → **TOTAL EFECTIVO del ticket inflado**. Ahora `income`
+      es solo `INCOME`, las transferencias entran **una vez** en el nuevo `total_cash`
+      (calculado en el backend, fuente única para ticket, reimpresión y sobrante/faltante) y el
+      POS ya no recalcula el total. `receipt-data` también devuelve `total_cash` (antes la
+      reimpresión imprimía `$0.00`). Misma corrección en `reports.py` y en `scripts/ventas_turno.sql`.
+      Tests: **660** backend (4 nuevos en `test_api_cash.py`). Ver `docs/CUADRE_CAJA.md`.
 - [x] **2026-12-06 (v0.46.0)**: **formas de pago con semántica propia**. `is_active` hacía dos
       trabajos (vigente vs. elegible en caja) y eso costó dos incidentes: una venta en efectivo
       se pudo marcar como “CRÉDITO SERCOP” (no entra a caja → cierre con sobrante) y en PAUTE
@@ -467,6 +477,11 @@ Ready for production integration with POS frontend.
   `external_lookup_skipped`, que no es una caída del proveedor. `key49_service` **no tiene
   default**: un tipo desconocido lanza `UnsupportedIdTypeError` y no se factura — jamás
   mandar un documento extranjero como `05`.
+- **Cuadre de caja — un solo lugar para la fórmula**: `_compute_shift_summary` devuelve
+  `total_cash` (efectivo esperado) y de ahí salen el ticket, la reimpresión y
+  `surplus`/`shortage`. **Nunca recalcular el total en el POS.** `INCOME` y `TRANSFER_IN` son
+  rubros **separados**: si se suman juntos en `income` y además se muestran aparte, la
+  transferencia recibida aparece dos veces (pasó hasta v0.46.0) → `docs/CUADRE_CAJA.md`.
 - **Formas de pago — dos preguntas, dos campos** (`docs/FORMAS_DE_PAGO.md`):
   `is_counter_payment` = ¿se elige a mano en caja? · `credit_contract_type` =
   `INDEFINIDO` | `NO_INDEFINIDO` | NULL. Los métodos de crédito (`CREDITPU`/`CREDITPR`) van

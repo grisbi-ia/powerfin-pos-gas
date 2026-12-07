@@ -73,6 +73,7 @@ reconecta solo en ~10 s).
 | Crédito público resuelto **por código** (`CREDITPU`), no por nombre; `DESPACHO: {{order_id}}` en el ticket | frontend + **bridge** | **Medio, y es el punto delicado de PAUTE**: hoy `CREDITPU` está inactivo y el POS viejo resuelve el crédito por nombre → cae en *TARJETA CREDITO/DEBITO*. Ver §“Formas de pago” más abajo: **hay que activar los dos métodos de crédito o el cobro a crédito se rompe.** |
 | Interlineado `ESC 2`, separadores compactos, `[FEED n]` para la firma, `CAJERO` en reimpresiones | **bridge** + backend | **Bajo**, visual. Cambia el aspecto del ticket: conviene reimprimir uno de prueba. |
 | **Migración `c9d0e1f2a3b4`**: `payment_methods.is_counter_payment` + `credit_contract_type` | alembic | **Bajo** (dos columnas + CHECK + dos `UPDATE` de seed). Pero **cambia el comportamiento del cobro**: los métodos de crédito dejan de ser botones. |
+| **Cuadre de caja: transferencia recibida se contaba dos veces** (INGRESOS + TRANSFERENCIAS RECIBIDAS) y el **TOTAL EFECTIVO del ticket salía inflado** | backend + frontend | **Bajo, y es una corrección visible**: el total impreso cambia (a bien) en turnos con transferencias recibidas. El POS dejó de recalcular el total: usa `total_cash` del backend. Verificar con un cierre que tenga transferencia. |
 
 **Sin cambios**: `admin/src/**`.
 

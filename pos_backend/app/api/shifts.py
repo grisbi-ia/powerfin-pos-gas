@@ -1,6 +1,7 @@
 """Shift management — open, current, close."""
 
 from datetime import datetime
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func
@@ -20,6 +21,7 @@ from app.models import (
 from app.models.dispenser import Dispenser, Hose
 from app.models.payment import PaymentMethod
 from app.models.user import User
+from app.services.money import money
 from app.schemas import (
     CloseShiftRequest,
     CloseShiftResponse,
@@ -373,6 +375,7 @@ async def get_shift_receipt_data(
         cash_transfers_in_count=summary["transfers_recv_count"],
         cash_safe_drops=round(summary["safe_drops"], 2),
         cash_safe_drops_count=summary["safe_drop_count"],
+        total_cash=summary["total_cash"],
         sales_cash=round(summary["sales_cash"], 2),
         sales_cash_count=summary["sales_cash_count"],
         non_cash_sales=summary["non_cash_sales"],
@@ -422,8 +425,9 @@ async def close_shift(
     # Build financial summary
     summary = await _compute_shift_summary(db, shift_id)
 
-    # Calculate surplus/shortage from expected balance
-    expected = summary["opening"] + summary["income"] + summary["sales_cash"] - summary["expense"] - summary["deposits"] - summary["transfers_out"] - summary["safe_drops"]
+    # Calculate surplus/shortage from expected balance. Single source of truth:
+    # `_compute_shift_summary` adds transfers received exactly once.
+    expected = summary["total_cash"]
 
     if expected > 0:
         shift.shortage = round(expected, 2)
@@ -463,6 +467,7 @@ async def close_shift(
         cash_transfers_in_count=summary["transfers_recv_count"],
         cash_safe_drops=round(summary["safe_drops"], 2),
         cash_safe_drops_count=summary["safe_drop_count"],
+        total_cash=summary["total_cash"],
         sales_cash=round(summary["sales_cash"], 2),
         sales_cash_count=summary["sales_cash_count"],
         non_cash_sales=summary["non_cash_sales"],
@@ -683,11 +688,14 @@ async def _compute_shift_summary(db: AsyncSession, shift_id: int) -> dict:
                DispatchPayment.payment_method_id == 1)
     ) or 0
 
-    # Cash movements
+    # Cash movements. `income` is INCOME only: incoming transfers are reported
+    # separately (`transfers_recv_amount`) and enter the balance once through
+    # `total_cash`. Summing them into `income` made the ticket and the summary
+    # show the same money twice.
     income = await db.scalar(
         select(func.coalesce(func.sum(CashMovement.amount), 0))
         .where(CashMovement.shift_id == shift_id,
-               CashMovement.type.in_(["INCOME", "TRANSFER_IN"]))
+               CashMovement.type == "INCOME")
     ) or 0.0
     expense = await db.scalar(
         select(func.coalesce(func.sum(CashMovement.amount), 0))
@@ -709,7 +717,7 @@ async def _compute_shift_summary(db: AsyncSession, shift_id: int) -> dict:
     income_count = await db.scalar(
         select(func.count())
         .where(CashMovement.shift_id == shift_id,
-               CashMovement.type.in_(["INCOME", "TRANSFER_IN"]))
+               CashMovement.type == "INCOME")
     ) or 0
     expense_count = await db.scalar(
         select(func.count())
@@ -759,6 +767,20 @@ async def _compute_shift_summary(db: AsyncSession, shift_id: int) -> dict:
         .where(SystemConfig.key == "accounting_branch_code")
     )
 
+    # Expected cash in the drawer — the ONE place the formula lives, so the
+    # ticket, the reprint and surplus/shortage can never disagree. Transfers
+    # received are added here (once) and are NOT part of `income`.
+    total_cash = float(
+        Decimal(str(opening))
+        + Decimal(str(sales_cash))
+        + Decimal(str(income))
+        + Decimal(str(transfers_recv_amount))
+        - Decimal(str(expense))
+        - Decimal(str(deposits))
+        - Decimal(str(transfers_out))
+        - Decimal(str(safe_drops))
+    )
+
     return {
         "opening": float(opening),
         "dispatch_count": dispatch_count,
@@ -778,4 +800,5 @@ async def _compute_shift_summary(db: AsyncSession, shift_id: int) -> dict:
         "safe_drop_count": safe_drop_count,
         "non_cash_sales": non_cash_sales,
         "branch_code": branch_code,
+        "total_cash": money(total_cash),
     }

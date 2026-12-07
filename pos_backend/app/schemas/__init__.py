@@ -279,6 +279,10 @@ class CloseShiftResponse(BaseModel):
     cash_transfers_in_count: int = 0
     cash_safe_drops: Decimal = Decimal("0")
     cash_safe_drops_count: int = 0
+    # Expected cash in the drawer, computed by the backend (single source of
+    # truth for the ticket, the reprint and surplus/shortage). `float`, not
+    # Decimal, so the POS never depends on the decimal middleware.
+    total_cash: float = 0.0
     # Cash sales
     sales_cash: Decimal = Decimal("0")
     sales_cash_count: int = 0

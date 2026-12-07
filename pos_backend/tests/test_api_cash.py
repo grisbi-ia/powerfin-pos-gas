@@ -134,3 +134,116 @@ class TestCashSummarySerialization:
         body = r.json()
         assert isinstance(body["running_balance"], (int, float))
         assert body["running_balance"] == -25.5
+
+
+@pytest.mark.asyncio
+class TestTransferNotDoubleCounted:
+    """A received transfer must appear ONCE (its own line), not inside INGRESOS.
+
+    Bug reportado: al recibir una transferencia, el Resumen de Caja mostraba el
+    monto en "Ingresos" y otra vez en "Transferencias recibidas". El saldo no se
+    duplicaba (la fórmula sumaba `income`, que ya las incluía, y no volvía a
+    sumar las transferencias) — era solo visualización, pero en el ticket de
+    cierre el POS sí sumaba ambas y el TOTAL EFECTIVO salía inflado.
+    """
+
+    async def _open_shift(self, client, headers, opening: float = 0.0) -> int:
+        r = await client.post("/api/pos/shifts/open", headers=headers, json={
+            "opening_cash": opening, "user_name": "Test"
+        })
+        return r.json()["shift_id"]
+
+    async def _admin_with_shift(self, client) -> tuple[dict, int]:
+        login = await client.post("/api/pos/auth/login", json={
+            "username": "admin", "pin": "1234"
+        })
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        shift_id = await self._open_shift(client, headers)
+        return headers, shift_id
+
+    async def test_received_transfer_is_not_income(self, client, auth_headers):
+        sender_shift = await self._open_shift(client, auth_headers, opening=100.0)
+        admin_headers, receiver_shift = await self._admin_with_shift(client)
+
+        r = await client.post("/api/pos/transfers", headers=auth_headers, json={
+            "from_shift_id": sender_shift, "to_user_id": 1, "amount": 40.0,
+            "observation": "transferencia de prueba",
+        })
+        assert r.status_code == 201, r.text
+
+        summary = (await client.get(
+            f"/api/pos/shifts/{receiver_shift}/cash-summary", headers=admin_headers
+        )).json()
+
+        # Se reporta UNA sola vez, en su propia línea
+        assert summary["total_transfers_received"] == 40.0
+        assert summary["total_income"] == 0.0, (
+            "la transferencia recibida volvió a sumarse a INGRESOS"
+        )
+        # El saldo sí la incluye (una vez)
+        assert summary["current_balance"] == 40.0
+
+    async def test_income_and_transfer_are_separate_lines(self, client, auth_headers):
+        sender_shift = await self._open_shift(client, auth_headers, opening=100.0)
+        admin_headers, receiver_shift = await self._admin_with_shift(client)
+
+        # Un ingreso propio del receptor
+        r = await client.post("/api/pos/cash-movements", headers=admin_headers, json={
+            "shift_id": receiver_shift, "type": "INCOME", "amount": 10.0,
+            "observation": "ingreso",
+        })
+        assert r.status_code == 201
+
+        r = await client.post("/api/pos/transfers", headers=auth_headers, json={
+            "from_shift_id": sender_shift, "to_user_id": 1, "amount": 40.0,
+        })
+        assert r.status_code == 201
+
+        summary = (await client.get(
+            f"/api/pos/shifts/{receiver_shift}/cash-summary", headers=admin_headers
+        )).json()
+
+        assert summary["total_income"] == 10.0
+        assert summary["total_transfers_received"] == 40.0
+        assert summary["current_balance"] == 50.0
+
+    async def test_close_shift_reports_total_cash_once(self, client, auth_headers):
+        """`total_cash` y sobrante/faltante deben cuadrar con la caja física."""
+        sender_shift = await self._open_shift(client, auth_headers, opening=100.0)
+        admin_headers, receiver_shift = await self._admin_with_shift(client)
+
+        r = await client.post("/api/pos/transfers", headers=auth_headers, json={
+            "from_shift_id": sender_shift, "to_user_id": 1, "amount": 40.0,
+        })
+        assert r.status_code == 201
+
+        close = await client.post(
+            f"/api/pos/shifts/{receiver_shift}/close", headers=admin_headers, json={}
+        )
+        assert close.status_code == 200, close.text
+        body = close.json()
+
+        assert body["cash_transfers_in"] == 40.0
+        assert body["cash_income"] == 0.0
+        # Nada de $80: la transferencia entra una sola vez
+        assert body["total_cash"] == 40.0
+        # El faltante es lo esperado (no se entregó el efectivo).
+        # `surplus`/`shortage` son Decimal: un cero se serializa como "0"
+        # (el middleware solo convierte strings con punto decimal).
+        assert float(body["shortage"]) == 40.0
+        assert float(body["surplus"]) == 0.0
+
+    async def test_close_receipt_data_includes_total_cash(self, client, auth_headers):
+        """La reimpresión debe traer el mismo total (antes imprimía $0.00)."""
+        admin_headers, receiver_shift = await self._open_shift(client, auth_headers, opening=25.0), None
+        shift_id = admin_headers
+        close = await client.post(
+            f"/api/pos/shifts/{shift_id}/close", headers=auth_headers, json={}
+        )
+        assert close.status_code == 200, close.text
+
+        r = await client.get(
+            f"/api/pos/shifts/{shift_id}/receipt-data", headers=auth_headers
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["total_cash"] == 25.0

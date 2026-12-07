@@ -289,6 +289,7 @@ export async function closeShift(
 		cash_transfers_in_count: 0,
 		cash_safe_drops: 0,
 		cash_safe_drops_count: 0,
+		total_cash: 450,
 		sales_cash: 450,
 		sales_cash_count: 8,
 		non_cash_sales: [

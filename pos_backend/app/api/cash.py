@@ -34,7 +34,16 @@ async def _available_cash(db: AsyncSession, shift_id: int) -> Decimal:
 
     income = await db.scalar(
         select(func.coalesce(func.sum(CashMovement.amount), 0)).where(
-            CashMovement.shift_id == shift_id, CashMovement.type.in_(["INCOME", "TRANSFER_IN"])
+            CashMovement.shift_id == shift_id, CashMovement.type == "INCOME"
+        )
+    ) or 0.0
+    # Incoming transfers get their own line in the summary. They used to be
+    # summed into `income` too, so the UI showed the same money twice
+    # (INGRESOS + TRANSFERENCIAS RECIBIDAS). The balance is unchanged: here it
+    # still adds them exactly once.
+    transfers_received = await db.scalar(
+        select(func.coalesce(func.sum(CashMovement.amount), 0)).where(
+            CashMovement.shift_id == shift_id, CashMovement.type == "TRANSFER_IN"
         )
     ) or 0.0
     expense = await db.scalar(
@@ -71,7 +80,7 @@ async def _available_cash(db: AsyncSession, shift_id: int) -> Decimal:
     ) or 0.0
 
     opening = Decimal(str(shift.opening_cash))
-    result = opening + Decimal(str(income)) + Decimal(str(sales_cash)) - Decimal(str(expense)) - Decimal(str(deposits)) - Decimal(str(transfers_out)) - Decimal(str(safe_drops))
+    result = opening + Decimal(str(income)) + Decimal(str(sales_cash)) + Decimal(str(transfers_received)) - Decimal(str(expense)) - Decimal(str(deposits)) - Decimal(str(transfers_out)) - Decimal(str(safe_drops))
     return max(result, Decimal("0"))
 
 
@@ -187,9 +196,11 @@ async def get_cash_summary(
     if not shift:
         raise HTTPException(status_code=404, detail="Turno no encontrado")
 
+    # `INCOME` only: incoming transfers are reported on their own line
+    # (`total_transfers_received`) and added to the balance once.
     income = await db.scalar(
         select(func.coalesce(func.sum(CashMovement.amount), 0)).where(
-            CashMovement.shift_id == shift_id, CashMovement.type.in_(["INCOME", "TRANSFER_IN"])
+            CashMovement.shift_id == shift_id, CashMovement.type == "INCOME"
         )
     ) or 0.0
     expense = await db.scalar(
@@ -248,7 +259,7 @@ async def get_cash_summary(
     ]
 
     opening = float(shift.opening_cash)
-    balance = opening + float(income or 0) + float(sales_cash or 0) - float(expense or 0) - float(deposits or 0) - float(transfers_out or 0) - float(safe_drops or 0)
+    balance = opening + float(income or 0) + float(sales_cash or 0) + float(transfers_received or 0) - float(expense or 0) - float(deposits or 0) - float(transfers_out or 0) - float(safe_drops or 0)
 
     # `money()` en todos los campos: el cálculo es en float, así que un saldo que
     # debería ser 0 puede quedar en -1e-16 y `round()` lo deja como **-0.0**.

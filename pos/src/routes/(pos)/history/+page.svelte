@@ -279,6 +279,7 @@
 				transfersInCount: String(raw.cash_transfers_in_count ?? '0'),
 				safeDrops: String(raw.cash_safe_drops ?? '0'),
 				safeDropsCount: String(raw.cash_safe_drops_count ?? '0'),
+				totalCash: String(raw.total_cash ?? '0'),
 				surplus: String(raw.surplus ?? ''),
 				shortage: String(raw.shortage ?? ''),
 				totalSales: String(raw.total_sales ?? '0'),
