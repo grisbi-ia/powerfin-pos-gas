@@ -20,7 +20,12 @@ despliegue, no lo causó. Ver "Pendientes".
 
 **Pendientes de la próxima sesión**
 
-- [ ] **Migrar personas y vehículos** (falta definir el origen: ERP Powerfin, CSV u otro).
+- [x] **Personas y vehículos MIGRADOS (2026-12-06)**: **17.001 personas** + **18.151 vehículos**
+      desde `clientes_neoguayas_naranjal_final.xlsx` (ERP). Script idempotente
+      `scripts/migrate_persons_vehicles.py`, detalle en `docs/MIGRACION_CLIENTES.md`.
+      66 vehículos omitidos (su identificación no existe / no valida): `backups/vehiculos_sin_dueno.csv`.
+      1 RUC duplicado fusionado. **Email y teléfono NO se migraron** (placeholders del ERP) y por eso
+      el POS mostrará "Datos faltantes" en cada venta — no bloquea, pero es un toque extra.
 - [ ] **FusionBridge DEGRADED en Naranjal** (`fusionConnected: false`, health 503): revisar la
       conexión TCP con el Wayne en `192.168.0.20:3011`. Sin eso no se puede despachar.
 - [ ] Naranjal: `company_info.sri_environment` está en **1 (PRUEBAS)** → debe ser `2`.
