@@ -103,6 +103,12 @@ class PaymentMethodResponse(BaseModel):
     name: str
     requires_reference: bool
     sri_code: str = "20"
+    # "Can the cashier pick it by hand?" — the POS filters the payment screen
+    # with it. False for CREDITO SERCOP / CREDITO DIRECTO.
+    is_counter_payment: bool = True
+    # "Which contract type does this method belong to?" — NULL for normal
+    # methods; the POS resolves the credit method with it (no code fallback).
+    credit_contract_type: str | None = None
 
 
 class PollingConfig(BaseModel):
@@ -1084,6 +1090,8 @@ class AdminPaymentMethodListItem(BaseModel):
     sri_code: str
     requires_reference: bool
     is_active: bool
+    is_counter_payment: bool = True
+    credit_contract_type: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -1095,6 +1103,8 @@ class AdminPaymentMethodDetail(BaseModel):
     sri_code: str
     requires_reference: bool
     is_active: bool
+    is_counter_payment: bool = True
+    credit_contract_type: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -1105,6 +1115,10 @@ class CreatePaymentMethodRequest(BaseModel):
     sri_code: str = Field(min_length=2, max_length=3, default="20")
     requires_reference: bool = False
     is_active: bool = True
+    is_counter_payment: bool = True
+    credit_contract_type: str | None = Field(
+        default=None, pattern=r"^(INDEFINIDO|NO_INDEFINIDO)$"
+    )
 
 
 class UpdatePaymentMethodRequest(BaseModel):
@@ -1112,6 +1126,10 @@ class UpdatePaymentMethodRequest(BaseModel):
     sri_code: str | None = Field(default=None, min_length=2, max_length=3)
     requires_reference: bool | None = None
     is_active: bool | None = None
+    is_counter_payment: bool | None = None
+    credit_contract_type: str | None = Field(
+        default=None, pattern=r"^(INDEFINIDO|NO_INDEFINIDO)$"
+    )
 
 
 # ── Admin — Dashboard ──────────────────────────────────────────────

@@ -373,6 +373,17 @@ Ready for production integration with POS frontend.
       `powerfin-gas` sin la contraseña de PostgreSQL hardcodeada (lee `backend/.env`) y con
       soporte root/sin `sudo`; watchdog del bridge tratando **503 como DEGRADED** (no cuelgue;
       solo `000` cuenta); `psycopg2-binary` (driver sync de Alembic); volcado inicial de Naranjal.
+- [x] **2026-12-06 (v0.46.0)**: **formas de pago con semántica propia**. `is_active` hacía dos
+      trabajos (vigente vs. elegible en caja) y eso costó dos incidentes: una venta en efectivo
+      se pudo marcar como “CRÉDITO SERCOP” (no entra a caja → cierre con sobrante) y en PAUTE
+      **35 facturas de sector público quedaron como TARJETA** y 1 como EFECTIVO. Se agregaron
+      `payment_methods.is_counter_payment` y `credit_contract_type` (migración `c9d0e1f2a3b4`),
+      el POS filtra los botones y resuelve el crédito **por tipo de contrato sin fallback**
+      (`pos/src/lib/utils/credit-method.ts`), y `POST /collect` valida método ↔ contrato (422).
+      `/api/pos/dispatches/active` devuelve `contract_type` para el multi-dispositivo.
+      Admin: campos nuevos en el formulario. **PAUTE requiere activar `CREDITPU`/`CREDITPR`**
+      en su ventana (`docs/ACTUALIZACION.md`, Paso 6b). Tests: **656** backend, **97** POS.
+      Ver `docs/FORMAS_DE_PAGO.md`.
 - [x] v0.45.0: **crédito de sector público: forma de pago correcta + N° de despacho en el ticket**.
       El POS resolvía el método del crédito público por **nombre** (`includes('CREDITO')`), lo que
       hacía match con *"TARJETA CREDITO/DEBITO"*: la venta quedaba grabada (y **impresa**) como
@@ -456,6 +467,15 @@ Ready for production integration with POS frontend.
   `external_lookup_skipped`, que no es una caída del proveedor. `key49_service` **no tiene
   default**: un tipo desconocido lanza `UnsupportedIdTypeError` y no se factura — jamás
   mandar un documento extranjero como `05`.
+- **Formas de pago — dos preguntas, dos campos** (`docs/FORMAS_DE_PAGO.md`):
+  `is_counter_payment` = ¿se elige a mano en caja? · `credit_contract_type` =
+  `INDEFINIDO` | `NO_INDEFINIDO` | NULL. Los métodos de crédito (`CREDITPU`/`CREDITPR`) van
+  **`is_active = true`** (el POS los resuelve por tipo de contrato, **sin fallback**) pero
+  **`is_counter_payment = false`** (no son botones). Un método con `credit_contract_type`
+  nunca es de mostrador (el admin lo rechaza con 422). `POST /collect` valida
+  método ↔ contrato y responde 422 si no cuadran: sin eso, una venta en efectivo marcada
+  como “crédito” no entra a la caja, y un despacho a crédito cobrado con tarjeta no descuenta
+  cupo (pasó en Naranjal y en PAUTE).
 
 ### FusionBridge (Java)
 - Java package base: `com.powerfin.pos.bridge.*`

@@ -34,6 +34,8 @@ def _pm_to_dict(pm: PaymentMethod) -> dict:
         "sri_code": pm.sri_code,
         "requires_reference": pm.requires_reference,
         "is_active": pm.is_active,
+        "is_counter_payment": pm.is_counter_payment,
+        "credit_contract_type": pm.credit_contract_type,
     }
 
 
@@ -88,6 +90,15 @@ async def create_payment_method(
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(require_permission("payment_methods", "write")),
 ):
+    if body.credit_contract_type and body.is_counter_payment:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Un método ligado a un tipo de contrato no puede ofrecerse en caja "
+                "(is_counter_payment debe ser false): el POS lo resuelve solo."
+            ),
+        )
+
     existing = await db.execute(
         select(PaymentMethod).where(PaymentMethod.code == body.code.upper())
     )
@@ -100,6 +111,8 @@ async def create_payment_method(
         sri_code=body.sri_code,
         requires_reference=body.requires_reference,
         is_active=body.is_active,
+        is_counter_payment=body.is_counter_payment,
+        credit_contract_type=body.credit_contract_type,
     )
     db.add(pm)
     await db.commit()
@@ -139,6 +152,20 @@ async def update_payment_method(
         raise HTTPException(status_code=404, detail="Método de pago no encontrado")
 
     update_data = body.model_dump(exclude_unset=True)
+
+    # Same invariant as create: a method bound to a contract type is never a
+    # manual button. Checked against the resulting state, not only the payload.
+    resulting_type = update_data.get("credit_contract_type", pm.credit_contract_type)
+    resulting_counter = update_data.get("is_counter_payment", pm.is_counter_payment)
+    if resulting_type and resulting_counter:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Un método ligado a un tipo de contrato no puede ofrecerse en caja "
+                "(is_counter_payment debe ser false): el POS lo resuelve solo."
+            ),
+        )
+
     for key, value in update_data.items():
         if hasattr(pm, key):
             setattr(pm, key, value)

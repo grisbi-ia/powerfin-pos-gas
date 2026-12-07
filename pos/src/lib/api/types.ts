@@ -53,6 +53,13 @@ export interface PaymentMethodConfig {
 	name: string;
 	sri_code: string;
 	requires_reference: boolean;
+	/** Can the cashier pick it by hand in the payment screen?
+	 * False for CREDITO SERCOP / CREDITO DIRECTO: the POS resolves those by
+	 * contract type, they are never buttons. */
+	is_counter_payment?: boolean;
+	/** Which credit contract type this method belongs to.
+	 * null/undefined = normal method. */
+	credit_contract_type?: 'INDEFINIDO' | 'NO_INDEFINIDO' | null;
 }
 
 export interface DispenserConfig {
@@ -312,6 +319,9 @@ export interface DispatchOrder {
 	credit_contract_id?: number;
 	credit_status?: string;
 	contract_code?: string;
+	/** INDEFINIDO | NO_INDEFINIDO — lets another device restore the credit
+	 * panel and resolve the credit payment method (never a manual button). */
+	contract_type?: 'INDEFINIDO' | 'NO_INDEFINIDO' | null;
 	sri_status?: string;
 	key49_access_key?: string;
 }

@@ -27,6 +27,9 @@ export interface PendingOrder {
 	/** Public sector credit dispatch — no cash payment, billed in bulk later. */
 	isPublicSector?: boolean;
 	publicContractId?: number;
+	/** Contract type (INDEFINIDO | NO_INDEFINIDO). The credit payment method is
+	 * resolved from it when the dispatch is collected. */
+	publicContractType?: string;
 	publicCreditMethodId?: number;
 }
 
@@ -221,6 +224,15 @@ function createPendingOrdersStore() {
 						authorizedByUserId: server.authorized_by_user_id,
 						invoiceNumber: server.invoice_number
 					};
+
+					// Credit dispatch: restore the credit panel on this device too.
+					// The payment method is resolved from the contract type, so both
+					// fields must travel (see docs/FORMAS_DE_PAGO.md).
+					if (server.contract_type) {
+						order.isPublicSector = true;
+						order.publicContractId = server.credit_contract_id ?? 0;
+						order.publicContractType = server.contract_type;
+					}
 
 					if (!existing) {
 						// New order from another device

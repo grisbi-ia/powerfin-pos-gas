@@ -12,6 +12,7 @@
 	import IdTypeTabs from '$lib/components/IdTypeTabs.svelte';
 	import CustomerForm from '$lib/components/CustomerForm.svelte';
 	import { gradeTheme } from '$lib/utils/grade-theme';
+	import { counterMethods, pickCreditMethod, creditPanelLabel } from '$lib/utils/credit-method';
 	import {
 		normalizeIdNumber, validateIdentification, needsIdentification,
 		idNumberMaxLength, idNumberPlaceholder, idNumberInputMode, toIdType,
@@ -154,6 +155,10 @@
 		&& regName.trim().length > 0 && regEmail.trim().length > 0;
 
 	$: paymentMethods = $config?.payment_methods ?? [];
+	// Payment-screen buttons: credit-only methods (CREDITO SERCOP / CREDITO
+	// DIRECTO) are never offered by hand — the POS resolves them from the
+	// contract type. See docs/FORMAS_DE_PAGO.md.
+	$: counterPaymentMethods = counterMethods(paymentMethods);
 	$: selectedPaymentMethod = paymentMethods.find(m => m.payment_method_id === paymentMethodId);
 	$: needsReference = selectedPaymentMethod?.requires_reference ?? false;
 	$: canConfirmPayment = isPublicSector ? true : (paymentMethodId !== 0 && (!needsReference || referenceCode.trim() !== ''));
@@ -162,9 +167,14 @@
 	// buscar "CREDITO" en el nombre hacía match con "TARJETA CREDITO/DEBITO" y
 	// la venta a crédito público quedaba grabada (e impresa) como tarjeta.
 	// Si no existe el método, queda 0 y el POS avisa — no usa uno de caja.
-	$: publicCreditMethodId = paymentMethods.find(m => m.code === 'CREDITPU')?.payment_method_id
-		?? paymentMethods.find(m => m.code === 'CREDITPR')?.payment_method_id
-		?? 0;
+	// Credit method resolved by contract type. No fallback between CREDITPU and
+	// CREDITPR: they mean different things (public sector vs direct credit) and
+	// mixing them is what stamped 35 public-sector invoices as TARJETA.
+	$: creditMethod = isPublicSector
+		? pickCreditMethod(paymentMethods, publicContractType)
+		: null;
+	$: publicCreditMethodId = creditMethod?.payment_method_id ?? 0;
+	$: creditMethodMissing = isPublicSector && publicCreditMethodId === 0;
 
 	// Credit limit for selected product (used in presetValue step)
 	$: creditLimitForProduct = isPublicSector && selectedHose
@@ -190,8 +200,7 @@
 		if (collectOrder?.isPublicSector) {
 			isPublicSector = true;
 			publicContractId = collectOrder.publicContractId ?? 0;
-			publicCreditMethodId = collectOrder.publicCreditMethodId ?? 0;
-			paymentMethodId = publicCreditMethodId;
+			publicContractType = collectOrder.publicContractType ?? '';
 		}
 	}
 
@@ -586,6 +595,13 @@
 		const val = parseFloat(presetValue);
 		if (presetType !== 'FULL' && (!val || val <= 0)) { error = presetType === 'MONEY' ? 'Ingrese un monto válido' : 'Ingrese galones válidos'; return; }
 
+		// Credit dispatch without a configured credit method: fail loudly here,
+		// not with a FK error at collect time.
+		if (isPublicSector && publicCreditMethodId === 0) {
+			error = `No hay forma de pago configurada para contratos ${creditPanelLabel(publicContractType)}. Avisar al administrador.`;
+			return;
+		}
+
 		// Credit limit validation (both INDEFINIDO and NO_INDEFINIDO)
 		if (isPublicSector && presetType === 'MONEY' && creditLimitForProduct > 0 && val > creditLimitForProduct) {
 			error = `Cupo insuficiente. Disponible: $${creditLimitForProduct.toFixed(2)}, Solicitado: $${val.toFixed(2)}`;
@@ -612,7 +628,7 @@
 				finalAmount: 0, finalVolume: '0.00', unitPrice, priceList: pl,
 				status: 'FUELLING', createdAt: new Date().toISOString(),
 				authorizedBy, authorizedByUserId,
-				...(isPublicSector ? { isPublicSector: true, publicContractId, publicCreditMethodId } : {})
+				...(isPublicSector ? { isPublicSector: true, publicContractId, publicContractType, publicCreditMethodId } : {})
 			});
 			step = 'done';
 			// Auto-redirect to dashboard after 1.5s so user sees live state transitions
@@ -636,15 +652,22 @@
 	}
 
 	async function handleCollect() {
+		// Credit dispatches resolve their method from the contract; cash/card
+		// sales use the button the cashier picked.
+		const methodId = isPublicSector ? publicCreditMethodId : paymentMethodId;
+		if (isPublicSector && methodId === 0) {
+			error = `No hay forma de pago configurada para contratos ${creditPanelLabel(publicContractType)}. Avisar al administrador.`;
+			return;
+		}
 		if (!canConfirmPayment) { error = 'Seleccione una forma de pago'; return; }
 		if (!collectOrder) { error = 'Orden no encontrada — regrese al inicio'; return; }
 		collecting = true;
 		error = '';
 		try {
 			const shiftId = $shift?.shift_id ?? 0;
-			const received = paymentMethodId === 1 ? (parseFloat(receivedAmount) || 0) : 0;
+			const received = methodId === 1 ? (parseFloat(receivedAmount) || 0) : 0;
 			const realChange = Math.max(0, received - finalAmount);
-			const collectResult = await powerfin.collectDispatch(token(), collectOrder.orderId, { collected_by_shift_id: shiftId, payment_method_id: paymentMethodId, collected_amount: finalAmount, change_amount: realChange, reference_code: referenceCode || undefined });
+			const collectResult = await powerfin.collectDispatch(token(), collectOrder.orderId, { collected_by_shift_id: shiftId, payment_method_id: methodId, collected_amount: finalAmount, change_amount: realChange, reference_code: referenceCode || undefined });
 		// Store receipt data from backend (DB-persisted, same as reprint)
 		receiptData = (collectResult as any)?.receipt_data ?? null;
 			confirmed = true;
@@ -659,7 +682,7 @@
 			// stays stuck (same as before this fix). The sale is already collected.
 			if (collectOrder.fusionSaleId) {
 				const saleId: string = collectOrder.fusionSaleId;
-				const methodLabel = String(paymentMethodId);  // use ID, not name — names can change
+				const methodLabel = String(methodId);  // use ID, not name — names can change
 				const lid = collectOrder.orderId;
 				bridge.paymentLock(saleId, lid)
 					.then(() => bridge.paymentClear(saleId, methodLabel, lid))
@@ -1338,16 +1361,23 @@
 				{#if isPublicSector}
 				<!-- Public Sector Credit: no cash, just confirm -->
 				<div class="card p-4 mb-4">
-					<h3 class="text-sm font-semibold text-gray-700 mb-3">🏛️ Despacho Sector Público</h3>
+					<h3 class="text-sm font-semibold text-gray-700 mb-3">
+						{publicContractType === 'NO_INDEFINIDO' ? '🏛️ Despacho Sector Público' : '🤝 Despacho a Crédito Directo'}
+					</h3>
 					<div class="bg-amber-50 rounded-xl p-4 mb-3">
 						<div class="text-sm text-amber-700">Contrato: {publicContractCode}</div>
 						<div class="text-xs text-amber-600 mt-1">No se cobra en efectivo. Se descuenta del cupo.</div>
+						{#if creditMethodMissing}
+							<div class="text-xs text-red-600 mt-2 font-semibold">
+								No hay forma de pago configurada para contratos {creditPanelLabel(publicContractType)}. Avisar al administrador.
+							</div>
+						{/if}
 					</div>
 					<div class="bg-gray-50 rounded-xl p-3 mb-3">
 						<div class="flex justify-between text-sm"><span class="text-gray-500">Total</span><span class="font-bold">${finalAmount.toFixed(2)}</span></div>
 						<div class="flex justify-between text-sm mt-1"><span class="text-gray-500">Volumen</span><span>{finalVolume} {unitAbbr}</span></div>
 					</div>
-					<button class="touch-btn w-full bg-primary text-white rounded-xl py-4 font-bold text-lg" on:click={handleCollect} disabled={collecting || confirmed}>
+					<button class="touch-btn w-full bg-primary text-white rounded-xl py-4 font-bold text-lg" on:click={handleCollect} disabled={collecting || confirmed || creditMethodMissing}>
 						{collecting ? '⏳ Procesando...' : '✅ Confirmar despacho a crédito'}
 					</button>
 				</div>
@@ -1357,7 +1387,7 @@
 				<div class="card p-4 mb-4">
 					<h3 class="text-sm font-semibold text-gray-700 mb-3">Forma de pago</h3>
 					<div class="grid grid-cols-2 gap-2 mb-3">
-						{#each paymentMethods as method}
+						{#each counterPaymentMethods as method}
 							<button class="touch-btn py-3 rounded-xl border-2 text-sm font-medium transition-colors {paymentMethodId === method.payment_method_id ? 'border-primary bg-primary/5 text-primary' : 'border-gray-200 text-gray-600 hover:border-gray-300'}"
 								on:click={() => { paymentMethodId = method.payment_method_id; referenceCode = ''; }}>{method.name}</button>
 						{/each}

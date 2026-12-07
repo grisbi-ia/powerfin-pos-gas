@@ -1,5 +1,27 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 📌 Resumen de la sesión 2026-12-06 (v0.45.6 → v0.46.0)
+
+**Formas de pago con semántica propia + limpieza de la BD de Naranjal para arrancar operación real.**
+Última versión: **`v0.46.0`** · Naranjal en `v0.46.0` (pendiente deploy) · **PAUTE sigue en `v0.40.10`**.
+
+| Versión | Qué entró | Dónde |
+|---|---|---|
+| **v0.46.0** | **Formas de pago: dos preguntas, dos campos.** `payment_methods.is_counter_payment` (¿se elige a mano en caja?) + `credit_contract_type` (`INDEFINIDO`/`NO_INDEFINIDO`). Motivo: `is_active` hacía dos trabajos y costó dos incidentes — una venta en efectivo marcada como “CRÉDITO SERCOP” (no entra a caja → cierre con sobrante) y en PAUTE **35 facturas de sector público como TARJETA** ($1.144,88) y 1 como EFECTIVO. Migración `c9d0e1f2a3b4`. El POS filtra los botones y resuelve el crédito por tipo de contrato **sin fallback** (`utils/credit-method.ts`); `POST /collect` valida método ↔ contrato (422); `/active` devuelve `contract_type` para multi-dispositivo; Admin con los dos campos. **PAUTE: activar `CREDITPU`/`CREDITPR` (Paso 6b de `docs/ACTUALIZACION.md`).** | backend + POS + admin |
+| — | **BD de Naranjal limpiada** (167 filas de prueba): 27 despachos, 43 movimientos de caja, 11 turnos, 12 personas, 13 vehículos, 1 contrato. Catálogo intacto. Respaldo CSV en `backups/naranjal_limpieza_20261206_195254/` (gitignored). Quedó en 0 personas → **el POS no puede vender hasta migrar clientes**. | producción |
+
+**Pendientes de la próxima sesión**
+
+- [ ] **Migrar personas y vehículos** (falta definir el origen: ERP Powerfin, CSV u otro).
+- [ ] Naranjal: `company_info.sri_environment` está en **1 (PRUEBAS)** → debe ser `2`.
+- [ ] Naranjal: punto de emisión con serie **`666-777`** y `current_sequential = 23` → resetear a 1 y poner la serie real (no hay facturas emitidas).
+- [ ] Naranjal: `key49_api_key` es el literal `"key49_api_key"` (placeholder).
+- [ ] Usuarios de prueba activos: `desp1`, `desp2`, `dramos` (id 16, duplicado de Diego Ramos).
+- [ ] Deuda: `payment_method_id == 1` = efectivo hardcodeado en 6 consultas + POS (ver `docs/FORMAS_DE_PAGO.md` §7).
+- [ ] PAUTE: ventana `v0.40.10 → v0.46.0` (backend + **fusion** + frontend) y activar los dos métodos de crédito.
+
+---
+
 ## 📌 Resumen de la sesión 2026-12-02 (v0.43.0 → v0.45.5)
 
 **Todo lo de hoy está desplegado y verificado en NEOGUAYAS NARANJAL. PAUTE sigue en `v0.40.10`, intacto.**

@@ -112,6 +112,80 @@ async def _assert_identification_ready(db: AsyncSession, person_id: int | None) 
         )
 
 
+async def _assert_payment_matches_contract(
+    db: AsyncSession, dispatch: Dispatch, method_ids: list[int]
+) -> None:
+    """Payment method and credit contract must be coherent.
+
+    Two failure modes were possible until v0.46.0 and both happened in
+    production (PAUTE: 35 public-sector invoices stamped as TARJETA, 1 as
+    EFECTIVO):
+
+      · A credit method used on a sale with no contract → the money is never
+        counted as cash (`payment_method_id == 1` drives the drawer), and no
+        contract cupo is consumed.
+      · A cash/card method used on a credit dispatch → the credit is recorded
+        as paid without touching the contract.
+
+    The rule is explicit, no fallback: a credit-only method
+    (`credit_contract_type` set) requires a contract of that exact type; and a
+    dispatch with a contract cannot be collected with a counter method.
+    """
+    if not method_ids:
+        return
+
+    rows = (await db.execute(
+        select(PaymentMethod).where(PaymentMethod.payment_method_id.in_(method_ids))
+    )).scalars().all()
+    by_id = {pm.payment_method_id: pm for pm in rows}
+
+    contract_type = None
+    contract_code = None
+    if dispatch.credit_contract_id:
+        contract = (await db.execute(
+            select(CreditContract).where(
+                CreditContract.contract_id == dispatch.credit_contract_id
+            )
+        )).scalar_one_or_none()
+        if contract:
+            contract_type = contract.contract_type
+            contract_code = contract.contract_code
+
+    for method_id in method_ids:
+        pm = by_id.get(method_id)
+        if pm is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Método de pago no encontrado: {method_id}",
+            )
+        if pm.credit_contract_type:
+            if not contract_type:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"'{pm.name}' es un método de crédito y esta venta no tiene "
+                        "contrato. Use efectivo o tarjeta."
+                    ),
+                )
+            if pm.credit_contract_type != contract_type:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"'{pm.name}' no corresponde al contrato {contract_code} "
+                        f"(tipo {contract_type}). Use el método de crédito de ese tipo."
+                    ),
+                )
+        elif contract_type:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"El despacho pertenece al contrato {contract_code} "
+                    f"(tipo {contract_type}): no se puede cobrar con '{pm.name}'. "
+                    "Use el método de crédito correspondiente."
+                ),
+            )
+
+
 async def _key49_background(dispatch_id: int):
     """Fire-and-forget Key49 invoice emission with its own DB session."""
     from app.database import async_session
@@ -801,6 +875,15 @@ async def collect_dispatch(
     if dispatch.credit_status != "PENDING_BULK_INVOICE":
         await _assert_identification_ready(db, dispatch.person_id)
 
+    # Guard 4: the payment method and the credit contract must agree
+    # (see _assert_payment_matches_contract). Runs before any write.
+    method_ids = (
+        [p.payment_method_id for p in body.payments]
+        if body.payments
+        else [body.payment_method_id]
+    )
+    await _assert_payment_matches_contract(db, dispatch, method_ids)
+
     dispatch.status = "COLLECTED"
     dispatch.shift_id = body.collected_by_shift_id  # cash belongs to collector's shift
 
@@ -1353,6 +1436,18 @@ async def get_active_dispatches(
         for did, pname in pay_result:
             pay_method_map[did] = pname
 
+    # Build credit contract type lookup. A dispatcher on another device must
+    # know this to resolve the credit payment method (`credit_contract_type`),
+    # because credit methods are never offered as manual buttons.
+    contract_ids = sorted({d.credit_contract_id for d in dispatches if d.credit_contract_id})
+    contract_type_map = {}
+    if contract_ids:
+        cc_result = await db.execute(
+            select(CreditContract.contract_id, CreditContract.contract_type)
+            .where(CreditContract.contract_id.in_(contract_ids))
+        )
+        contract_type_map = {cid: ctype for cid, ctype in cc_result}
+
     return [
         {
             "order_id": d.order_id,
@@ -1390,6 +1485,10 @@ async def get_active_dispatches(
             "access_key": d.access_key,
             "credit_contract_id": d.credit_contract_id,
             "credit_status": d.credit_status,
+            "contract_type": (
+                contract_type_map.get(d.credit_contract_id)
+                if d.credit_contract_id else None
+            ),
             "sri_status": d.sri_status,
             "key49_access_key": d.key49_access_key,
         }

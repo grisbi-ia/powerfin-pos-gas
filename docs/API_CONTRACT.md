@@ -127,13 +127,15 @@ configuración de polling.
     { "code": "VIP", "name": "Cliente VIP" }
   ],
   "payment_methods": [
-    { "code": "EFECTIVO", "name": "Efectivo", "requires_reference": false },
-    { "code": "TARJETA", "name": "Tarjeta Crédito/Débito", "requires_reference": true },
-    { "code": "QR", "name": "QR / Transferencia", "requires_reference": false },
-    { "code": "CREDITO", "name": "Crédito", "requires_reference": false },
-    { "code": "DEUNA", "name": "DeUna", "requires_reference": true },
-    { "code": "JEPFAST", "name": "JepFast", "requires_reference": true },
-    { "code": "SIPY", "name": "Sipy", "requires_reference": true }
+    { "payment_method_id": 1, "code": "CAJ000001", "name": "EFECTIVO",
+      "sri_code": "01", "requires_reference": false,
+      "is_counter_payment": true, "credit_contract_type": null },
+    { "payment_method_id": 4, "code": "CAJ000003", "name": "TARJETA CREDITO/DEBITO",
+      "sri_code": "20", "requires_reference": true,
+      "is_counter_payment": true, "credit_contract_type": null },
+    { "payment_method_id": 3, "code": "CREDITPU", "name": "CREDITO SERCOP",
+      "sri_code": "20", "requires_reference": false,
+      "is_counter_payment": false, "credit_contract_type": "NO_INDEFINIDO" }
   ],
   "polling": {
     "interval_ms": 2000,
@@ -426,6 +428,19 @@ Registra el cobro de una orden completada. Marca status = COLLECTED.
     "change_amount":          0.00
 }
 ```
+
+**Validación método ↔ contrato (v0.46.0).** El método de pago y el contrato de crédito deben ser
+coherentes; si no, el cobro se rechaza **antes** de escribir nada (`_assert_payment_matches_contract`):
+
+| Caso | HTTP | Efecto que evita |
+|---|---|---|
+| Método con `credit_contract_type` y el despacho **no** tiene contrato | **422** | venta en efectivo grabada como “crédito” → no entra a caja |
+| Método de crédito de un tipo distinto al del contrato | **422** | crédito público grabado como crédito directo (o al revés) |
+| Despacho **con** contrato cobrado con método de mostrador (`credit_contract_type = NULL`) | **422** | crédito cobrado sin descontar cupo |
+| `payment_method_id` inexistente | **404** | pago huérfano |
+
+Los despachos ya `COLLECTED` no se ven afectados (responden `409 Orden ya cobrada` primero).
+Detalle del modelo en `docs/FORMAS_DE_PAGO.md`.
 
 ---
 

@@ -317,14 +317,32 @@ dispatches.credit_status = 'PENDING_INVOICE'
 
 ```sql
 CREATE TABLE payment_methods (
-    payment_method_id  SERIAL PRIMARY KEY,
-    code               VARCHAR(30) NOT NULL UNIQUE,
-    name               VARCHAR(100) NOT NULL,
-    requires_reference BOOLEAN NOT NULL DEFAULT FALSE,
-    is_active          BOOLEAN NOT NULL DEFAULT TRUE
+    payment_method_id     SERIAL PRIMARY KEY,
+    code                  VARCHAR(30) NOT NULL UNIQUE,
+    name                  VARCHAR(100) NOT NULL,
+    sri_code              VARCHAR(3) NOT NULL DEFAULT '20',
+    requires_reference    BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active             BOOLEAN NOT NULL DEFAULT TRUE,
+    -- v0.46.0: dos preguntas distintas que antes se mezclaban en is_active
+    is_counter_payment    BOOLEAN NOT NULL DEFAULT TRUE,   -- ¿se elige a mano en caja?
+    credit_contract_type  VARCHAR(20) NULL                   -- INDEFINIDO | NO_INDEFINIDO
+        CHECK (credit_contract_type IS NULL
+               OR credit_contract_type IN ('INDEFINIDO','NO_INDEFINIDO'))
 );
 -- Valores base: EFECTIVO, TARJETA, QR, CREDITO, DEUNA, JEPFAST, SIPY, YALOBOX
+-- CREDITO SERCOP   → is_counter_payment = false, credit_contract_type = 'NO_INDEFINIDO'
+-- CREDITO DIRECTO  → is_counter_payment = false, credit_contract_type = 'INDEFINIDO'
 ```
+
+**Reglas** (ver `docs/FORMAS_DE_PAGO.md`):
+
+- Un método con `credit_contract_type` **nunca** es `is_counter_payment = true` (el admin lo
+  rechaza con 422) y **nunca** se ofrece como botón en el POS.
+- Los métodos de crédito deben estar **`is_active = true`** igual: el POS los resuelve por
+  `credit_contract_type`, sin fallback.
+- `POST /collect` valida la coherencia método ↔ contrato: método de crédito sin contrato → 422;
+  método de crédito de otro tipo → 422; despacho con contrato cobrado con método de mostrador →
+  422.
 
 ### Bloque 9: Turnos
 

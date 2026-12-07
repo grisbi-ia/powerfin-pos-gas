@@ -52,13 +52,13 @@ const MOCK_CONFIG: AppConfig = {
 		{ code: 'VIP', name: 'Cliente VIP' }
 	],
 	payment_methods: [
-		{ payment_method_id: 1, code: 'CASH', name: 'Efectivo', sri_code: '01', requires_reference: false },
-		{ payment_method_id: 4, code: 'TCTD', name: 'Tarjeta Crédito/Débito', sri_code: '19', requires_reference: true },
-		{ payment_method_id: 5, code: 'DEUNA', name: 'QR / Transferencia', sri_code: '20', requires_reference: false },
-		{ payment_method_id: 2, code: 'CREDITPR', name: 'Crédito', sri_code: '20', requires_reference: false },
-		{ payment_method_id: 5, code: 'DEUNA', name: 'DeUna', sri_code: '20', requires_reference: true },
-		{ payment_method_id: 6, code: 'JEPFAST', name: 'JepFast', sri_code: '20', requires_reference: true },
-		{ payment_method_id: 7, code: 'JAZ', name: 'Sipy', sri_code: '20', requires_reference: true }
+		{ payment_method_id: 1, code: 'CASH', name: 'Efectivo', sri_code: '01', requires_reference: false, is_counter_payment: true, credit_contract_type: null },
+		{ payment_method_id: 4, code: 'TCTD', name: 'Tarjeta Crédito/Débito', sri_code: '19', requires_reference: true, is_counter_payment: true, credit_contract_type: null },
+		{ payment_method_id: 5, code: 'DEUNA', name: 'QR / Transferencia', sri_code: '20', requires_reference: false, is_counter_payment: true, credit_contract_type: null },
+		{ payment_method_id: 2, code: 'CREDITPR', name: 'Crédito Directo', sri_code: '20', requires_reference: false, is_counter_payment: false, credit_contract_type: 'INDEFINIDO' },
+		{ payment_method_id: 3, code: 'CREDITPU', name: 'Crédito SERCOP', sri_code: '20', requires_reference: false, is_counter_payment: false, credit_contract_type: 'NO_INDEFINIDO' },
+		{ payment_method_id: 6, code: 'JEPFAST', name: 'JepFast', sri_code: '20', requires_reference: true, is_counter_payment: true, credit_contract_type: null },
+		{ payment_method_id: 7, code: 'JAZ', name: 'Sipy', sri_code: '20', requires_reference: true, is_counter_payment: true, credit_contract_type: null }
 	],
 	polling: {
 		interval_ms: 2000,

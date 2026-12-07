@@ -5,14 +5,14 @@
   import StatusBadge from '$components/StatusBadge.svelte';
   import { api } from '$lib/api/api';
 
-  interface Item { payment_method_id:number; code:string; name:string; sri_code:string; requires_reference:boolean; is_active:boolean }
+  interface Item { payment_method_id:number; code:string; name:string; sri_code:string; requires_reference:boolean; is_active:boolean; is_counter_payment:boolean; credit_contract_type:string|null }
   let items=$state<Item[]>([]); let total=$state(0); let page=$state(1); let pages=$state(1);
   let loading=$state(true); let error=$state(''); let search=$state(''); let sortKey=$state('name'); let sortOrder=$state<'asc'|'desc'>('asc');
 
   async function load(){loading=true;error='';try{const d=await api.get<any>(`/payment-methods?search=${encodeURIComponent(search)}&page=${page}&page_size=10&sort=${sortKey}&order=${sortOrder}`);items=d.items;total=d.total;pages=d.pages}catch(e:any){error=e.message}finally{loading=false}}
   $effect(() => { load(); });
 </script>
-<DataTable title="Métodos de Pago" {items} columns={[{key:'name',label:'Nombre',sortable:true},{key:'code',label:'Código',sortable:true},{key:'sri_code',label:'Código SRI'},{key:'is_active',label:'Estado',sortable:true}]}
+<DataTable title="Métodos de Pago" {items} columns={[{key:'name',label:'Nombre',sortable:true},{key:'code',label:'Código',sortable:true},{key:'sri_code',label:'Código SRI'},{key:'is_counter_payment',label:'En caja'},{key:'credit_contract_type',label:'Tipo de contrato'},{key:'is_active',label:'Estado',sortable:true}]}
   {loading}{error}{total}{page}{pages}{search}{sortKey}{sortOrder}
   onSearch={(q:string)=>{search=q;page=1;load()}} onSort={(k:string)=>{sortKey=k;sortOrder=sortOrder==='asc'?'desc':'asc';load()}}
   onPage={(p:number)=>{page=p;load()}} onCreate={()=>goto('/payment-methods/new')}>

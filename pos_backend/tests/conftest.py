@@ -172,7 +172,13 @@ async def _seed_data(db: AsyncSession):
     db.add_all([
         PaymentMethod(payment_method_id=1, code="EFECTIVO", name="Efectivo", sri_code="01", requires_reference=False),
         PaymentMethod(payment_method_id=2, code="TARJETA", name="Tarjeta", sri_code="19", requires_reference=True),
-        PaymentMethod(payment_method_id=3, code="CREDITO", name="Crédito", sri_code="20", requires_reference=False),
+        # Credit-only method bound to the public-sector contract of the seed
+        # (contract_id=2, NO_INDEFINIDO). Never offered in the payment screen.
+        PaymentMethod(
+            payment_method_id=3, code="CREDITO", name="Crédito", sri_code="20",
+            requires_reference=False, is_counter_payment=False,
+            credit_contract_type="NO_INDEFINIDO",
+        ),
         PaymentMethod(payment_method_id=4, code="YALOBOX", name="Yalobox", sri_code="20", requires_reference=False),
     ])
 

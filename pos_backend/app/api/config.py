@@ -197,7 +197,11 @@ async def get_config(
     payment_methods = [
         PaymentMethodResponse(
             payment_method_id=pm.payment_method_id, code=pm.code, name=pm.name,
-            requires_reference=pm.requires_reference, sri_code=pm.sri_code
+            requires_reference=pm.requires_reference, sri_code=pm.sri_code,
+            # The POS filters the payment screen with `is_counter_payment` and
+            # resolves the credit method with `credit_contract_type`.
+            is_counter_payment=pm.is_counter_payment,
+            credit_contract_type=pm.credit_contract_type,
         )
         for pm in pm_result
     ]

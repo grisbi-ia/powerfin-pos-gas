@@ -4,7 +4,7 @@
 > Se escribe **una vez por versión**: lo genérico va acá, lo específico de cada
 > estación va en su ficha (`docs/estaciones/<est>/ESTACION.env`) y en su `BITACORA.md`.
 >
-> Última actualización: **2026-12-02** (v0.44.1)
+> Última actualización: **2026-12-06** (v0.46.0)
 
 ---
 
@@ -46,14 +46,19 @@ reconecta solo en ~10 s).
 
 ---
 
-# PAUTE — ventana de actualización `v0.40.10` → `v0.44.1`
+# PAUTE — ventana de actualización `v0.40.10` → `v0.46.0`
 
 > **Estado del servidor**: `v0.40.10` (commit `2585ad1`, 2026-11-21). Esquema en
 > `a1b2c3d4e5f6`. Este runbook está escrito contra ese estado exacto.
 >
-> **Alcance del salto**: backend + frontend del POS. **No** se recompila ni se reinicia el
-> FusionBridge (no cambió ni una línea de `fusion-bridge/src`) y el Admin **no** necesita deploy
-> (su único cambio es `vite.config.ts`, y la lista por defecto ya incluye el dominio de PAUTE).
+> **Alcance del salto**: backend + **FusionBridge** + frontend del POS. El Admin **no**
+> necesita deploy (no cambió una línea de `admin/src`).
+>
+> ⚠️ **Sí se despliega el FusionBridge en esta ventana**: entre `v0.40.10` y `v0.46.0`
+> cambiaron `ReceiptBuilder.java` y `TemplateRenderer.java` (interlineado `ESC 2`,
+> separadores, `[FEED n]`, línea `DESPACHO` en el ticket). El JAR se compila en desarrollo y
+> se copia; al reiniciar, el bridge pierde la conexión TCP con el Synergy y se reconecta
+> solo en ~10 s. **No hacerlo con un despacho en curso.**
 
 ## Qué recibe PAUTE
 
@@ -65,8 +70,11 @@ reconecta solo en ~10 s).
 | `receipt-data` de un turno abierto → **409** (antes 500) | backend | Ninguno (la UI solo reimprime turnos `CLOSED`). |
 | Colores por producto (Eco verde / Diésel naranja / Súper beige) + pestañas CED·RUC·PAS·EXT | frontend | **Bajo**: solo UI. Requiere recargar la PWA. |
 | **Migración `b7c8d9e0f1a2`**: `persons.id_number` 13 → **20** | alembic | **Bajo**: ampliar un `varchar` en PostgreSQL es cambio de catálogo (no reescribe la tabla). Pide un `ACCESS EXCLUSIVE` momentáneo. |
+| Crédito público resuelto **por código** (`CREDITPU`), no por nombre; `DESPACHO: {{order_id}}` en el ticket | frontend + **bridge** | **Medio, y es el punto delicado de PAUTE**: hoy `CREDITPU` está inactivo y el POS viejo resuelve el crédito por nombre → cae en *TARJETA CREDITO/DEBITO*. Ver §“Formas de pago” más abajo: **hay que activar los dos métodos de crédito o el cobro a crédito se rompe.** |
+| Interlineado `ESC 2`, separadores compactos, `[FEED n]` para la firma, `CAJERO` en reimpresiones | **bridge** + backend | **Bajo**, visual. Cambia el aspecto del ticket: conviene reimprimir uno de prueba. |
+| **Migración `c9d0e1f2a3b4`**: `payment_methods.is_counter_payment` + `credit_contract_type` | alembic | **Bajo** (dos columnas + CHECK + dos `UPDATE` de seed). Pero **cambia el comportamiento del cobro**: los métodos de crédito dejan de ser botones. |
 
-**Sin cambios**: `fusion-bridge/**`, `admin/src/**`, esquema de cualquier otra tabla.
+**Sin cambios**: `admin/src/**`.
 
 ## Paso 0 — acceso desde la máquina de desarrollo (**bloqueante**)
 
@@ -170,27 +178,58 @@ sudo powerfin-gas backup-db          # queda en /home/app/backups/
 ls -lh /home/app/backups | tail -3
 ```
 
-## Paso 6 — desplegar backend + frontend
+## Paso 6 — desplegar backend + FusionBridge + frontend
 
-> Fuera de horario de operación. El backend se reinicia unos segundos y el POS se recompila
-> (~1 min). El bridge **no** se toca.
+> Fuera de horario de operación y **sin despachos en curso** (el bridge se reinicia). El backend
+> tarda unos segundos, el POS se recompila (~1 min) y el bridge pierde el TCP con el Synergy por
+> ~10 s.
 
 ```bash
 # en desarrollo
-./scripts/estacion.sh paute deploy backend frontend
+./scripts/estacion.sh paute deploy backend fusion frontend
 ```
 
 Qué hace, en orden: `rsync` al pre-deploy (`/home/app/powerfin-deploy/`) → `sudo powerfin-gas
-deploy-backend` (copia `app/`, `alembic/`, `alembic.ini`, **corre `alembic upgrade head`** y
-reinicia `pos-backend`) → `deploy-frontend` (copia `src/` + `vite.config.ts`, `npm run build`,
-reinicia `pos-frontend`).
+ deploy-backend` (copia `app/`, `alembic/`, `alembic.ini`, **corre `alembic upgrade head`** y
+reinicia `pos-backend`) → `deploy-fusion` (el JAR ya compilado acá) → `deploy-frontend` (copia
+`src/` + `vite.config.ts`, `npm run build`, reinicia `pos-frontend`).
 
-Equivalente manual (si no hay llave SSH): `./scripts/deploy-to-server.sh backend` y
-`./scripts/deploy-to-server.sh frontend` desde una terminal con contraseña, y luego en el servidor
-`sudo powerfin-gas deploy-backend` / `sudo powerfin-gas deploy-frontend`.
+Equivalente manual (si no hay llave SSH): `./scripts/deploy-to-server.sh backend`, `... bridge` y
+`... frontend` desde una terminal con contraseña, y luego en el servidor `sudo powerfin-gas
+deploy-backend` / `deploy-fusion` / `deploy-frontend`.
 
-> ⚠️ **No** usar `deploy` sin argumentos: despliega los cuatro componentes y **reinicia el
-> FusionBridge** sin necesidad.
+> ⚠️ **No** usar `deploy` sin argumentos: despliega también el Admin, que no cambió.
+
+## Paso 6b — formas de pago (**después del deploy, obligatorio**)
+
+La migración `c9d0e1f2a3b4` ya dejó `is_counter_payment = false` y el `credit_contract_type`
+correcto en los dos métodos de crédito, pero **en PAUTE ambos están `is_active = false`**.
+Consecuencia si se deja así: el POS nuevo resuelve el método de crédito **solo** por los métodos
+activos → no encuentra ninguno → **bloquea el despacho a crédito** con un mensaje visible.
+
+```bash
+sudo -u postgres psql -d powerfin_gas <<'SQL'
+UPDATE payment_methods
+   SET is_active = true, is_counter_payment = false,
+       credit_contract_type = 'NO_INDEFINIDO'
+ WHERE code = 'CREDITPU';
+
+UPDATE payment_methods
+   SET is_active = true, is_counter_payment = false,
+       credit_contract_type = 'INDEFINIDO'
+ WHERE code = 'CREDITPR';
+
+SELECT payment_method_id, code, name, is_active, is_counter_payment, credit_contract_type
+FROM payment_methods ORDER BY payment_method_id;
+SQL
+```
+
+Resultado esperado: `CREDITPU` y `CREDITPR` **activos** con `is_counter_payment = f`; los demás
+sin `credit_contract_type`. Detalle del modelo en **`docs/FORMAS_DE_PAGO.md`**.
+
+> Orden importa: **primero** el deploy (que migra) y **después** este `UPDATE`. Si se activan
+> antes, el POS viejo (v0.40.10) volvería a mostrar el botón manual y a grabar el crédito como
+> tarjeta, que es justo lo que se está corrigiendo.
 
 ## Paso 7 — verificar (todo debe pasar antes de cerrar la ventana)
 
@@ -198,45 +237,72 @@ Equivalente manual (si no hay llave SSH): `./scripts/deploy-to-server.sh backend
 # 7.1 servicios + health
 powerfin-gas status                      # 4 🟢 y :8080/:8090/:5173/:5174 → 200
 
-# 7.2 el esquema quedó al día
-cd /opt/powerfin/pos/backend && venv/bin/alembic current     # b7c8d9e0f1a2 (head)
-# la columna debe medir 20:
+# 7.2 el esquema quedó al día (deben estar las DOS migraciones)
+cd /opt/powerfin/pos/backend && venv/bin/alembic current     # c9d0e1f2a3b4 (head)
 #   SELECT character_maximum_length FROM information_schema.columns
-#   WHERE table_name='persons' AND column_name='id_number';
+#   WHERE table_name='persons' AND column_name='id_number';      -- 20
+#   SELECT column_name FROM information_schema.columns
+#   WHERE table_name='payment_methods' AND column_name IN
+#         ('is_counter_payment','credit_contract_type');         -- 2 filas
 
 # 7.3 sin errores en el arranque
 sudo journalctl -u pos-backend --since "-10 min" | grep -icE "traceback|ProgrammingError"   # 0
 
-# 7.4 el bridge quedó como estaba (no se reinició)
-systemctl show -p ActiveEnterTimestamp --value fusion-bridge   # fecha anterior a la ventana
+# 7.4 el bridge SÍ se reinició en esta ventana y quedó sano
+systemctl show -p ActiveEnterTimestamp --value fusion-bridge   # dentro de la ventana
+curl -s -m 5 http://127.0.0.1:8090/health | head -c 120
+
+# 7.5 formas de pago
+sudo -u postgres psql -d powerfin_gas -c "SELECT code, is_active, is_counter_payment, credit_contract_type FROM payment_methods ORDER BY payment_method_id;"
 ```
 
 Pruebas funcionales, en este orden:
 
 1. **Consulta de identidad**: cédula **nueva** → trae nombre y dirección (`source:"identity_api"`);
    una **ya registrada** → `source:"database"`; una **inexistente** → 422 “no existe en el registro”.
-2. **Una venta real completa** (autorizar → despachar → cobrar → ticket). Es lo único que prueba el
-   camino que factura.
-3. **Resumen de Turno con saldo ≤ 0** (el bug de `-0.0`): abrir turno, registrar un depósito mayor a
-   las ventas y entrar a *Resumen de Turno*. Debe abrir y mostrar el saldo negativo formateado.
-4. **Reimprimir el cierre de un turno `CLOSED`** desde Historial (no debe dar error).
-5. Recargar la **PWA** en los terminales de despacho (el frontend cambió). Si el POS se sirve desde
+2. **Pantalla de cobro**: al cobrar una venta normal **no** debe aparecer *CRÉDITO SERCOP* ni
+   *CRÉDITO DIRECTO* entre los botones. Deben estar efectivo, tarjeta y los demás activos.
+3. **Venta a crédito** (contrato `NO_INDEFINIDO`): buscar la placa → el POS pide aceptar el crédito
+   → la pantalla dice *“Despacho Sector Público”* → cobrar. En la BD el pago debe quedar con
+   `payment_method_id` de `CREDITPU`, y `credit_status = PENDING_BULK_INVOICE`.
+4. **Venta a crédito directo** (contrato `INDEFINIDO`, si aplica): la pantalla debe decir
+   *“Despacho a Crédito Directo”* y grabar `CREDITPR`.
+5. **Una venta real completa** en efectivo (autorizar → despachar → cobrar → ticket). Es lo único
+   que prueba el camino que factura y la caja.
+6. **Exactitud fiscal**: cobrar en efectivo y verificar que entra al **Resumen de Turno**
+   (el incidente que se cierra aquí era una venta en efectivo grabada como crédito → caja corta).
+7. **Resumen de Turno con saldo ≤ 0** (el bug de `-0.0`): debe abrir y formatear el saldo negativo.
+8. **Reimprimir el cierre de un turno `CLOSED`** desde Historial (no debe dar error) y **reimprimir
+   un ticket de combustible**: debe salir con el interlineado nuevo (`ESC 2`), la línea
+   `DESPACHO:` y el `CAJERO:` completo.
+9. Recargar la **PWA** en los terminales de despacho (el frontend cambió). Si el POS se sirve desde
    otra máquina distinta del servidor, actualizarla también: `deploy frontend` solo toca el host
    donde corre `powerfin-gas`.
 
 ## Paso 8 — rollback
 
 ```bash
-# en desarrollo: volver a la versión anterior de los dos componentes desplegados
+# en desarrollo: volver a la versión anterior de los componentes desplegados
+# (v0.40.10 trae back a los tres: backend, POS y bridge)
 git checkout v0.40.10
-./scripts/estacion.sh paute deploy backend frontend
+./scripts/estacion.sh paute deploy backend fusion frontend
 git checkout main
 ```
 
-- **El esquema NO se revierte.** `persons.id_number` en `varchar(20)` es compatible con el código
-  viejo: no hace falta `alembic downgrade` (y no conviene hacerlo en producción).
+- **El esquema NO se revierte.** Los dos cambios son compatibles con el código viejo:
+  `persons.id_number` en `varchar(20)` y las dos columnas nuevas de `payment_methods` (el código
+  de `v0.40.10` las ignora, simplemente no las lee). No hacer `alembic downgrade` en producción.
 - Las filas `datago_*` **se quedan**: el código viejo las ignora.
-- Si después se vuelve a subir a `v0.44.1`, `alembic upgrade head` no hace nada (idempotente).
+- **Si se vuelve a `v0.40.10`, desactivar los métodos de crédito** para restaurar el
+  comportamiento anterior (el POS viejo no conoce `is_counter_payment`, así que volverían a
+  aparecer como botón manual):
+
+```sql
+UPDATE payment_methods SET is_active = false WHERE code IN ('CREDITPU', 'CREDITPR');
+```
+
+- Si después se vuelve a subir a `v0.46.0`: `alembic upgrade head` no hace nada (idempotente) y
+  hay que repetir el `UPDATE` de activación del Paso 6b.
 
 ## Pendientes de PAUTE que **no** bloquean esta actualización
 
