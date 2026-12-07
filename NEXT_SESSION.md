@@ -3,7 +3,14 @@
 ## 📌 Resumen de la sesión 2026-12-06 (v0.45.6 → v0.46.1)
 
 **Formas de pago con semántica propia + limpieza de la BD de Naranjal para arrancar operación real.**
-Última versión: **`v0.46.1`** · Naranjal en `v0.46.0` (pendiente deploy) · **PAUTE sigue en `v0.40.10`**.
+Última versión: **`v0.46.1`** · **NEOGUAYAS NARANJAL desplegado en `v0.46.1`** (2026-12-06 22:11) ·
+**PAUTE sigue en `v0.40.10`**.
+
+**Despliegue en Naranjal (2026-12-06 22:11)**: `backend + frontend + admin` (sin bridge, no cambió).
+Respaldo previo `powerfin_gas_20261206_221049.sql`. Esquema en `c9d0e1f2a3b4`. `CREDITPU` y
+`CREDITPR` activos con `is_counter_payment = false`. Health: backend/POS/admin 🟢; el FusionBridge
+sigue **DEGRADED (503)** porque el Wayne no está conectado (`fusionConnected: false`) — es previo al
+despliegue, no lo causó. Ver "Pendientes".
 
 | Versión | Qué entró | Dónde |
 |---|---|---|
@@ -14,6 +21,8 @@
 **Pendientes de la próxima sesión**
 
 - [ ] **Migrar personas y vehículos** (falta definir el origen: ERP Powerfin, CSV u otro).
+- [ ] **FusionBridge DEGRADED en Naranjal** (`fusionConnected: false`, health 503): revisar la
+      conexión TCP con el Wayne en `192.168.0.20:3011`. Sin eso no se puede despachar.
 - [ ] Naranjal: `company_info.sri_environment` está en **1 (PRUEBAS)** → debe ser `2`.
 - [ ] Naranjal: punto de emisión con serie **`666-777`** y `current_sequential = 23` → resetear a 1 y poner la serie real (no hay facturas emitidas).
 - [ ] Naranjal: `key49_api_key` es el literal `"key49_api_key"` (placeholder).
