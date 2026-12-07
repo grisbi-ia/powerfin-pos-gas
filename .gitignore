@@ -73,6 +73,11 @@ localhost.har
 # ── Datos de estaciones (secretos — nunca versionar) ───
 docs/estaciones/*/CREDENCIALES.md
 
+# ── Respaldos locales de BD (contienen datos personales) ──
+# Exportes CSV de limpiezas/migraciones: cédulas, RUC, nombres.
+# Nunca se versionan; viven solo en la máquina que los generó.
+backups/
+
 # ── Propuesta comercial (no versionada) ───────────────
 # Decisión 2026-12-02: el material comercial (brochure, precios, cotizador,
 # guiones) vive solo en la máquina de trabajo. No se versiona ni se documenta
