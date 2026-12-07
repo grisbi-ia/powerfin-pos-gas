@@ -307,9 +307,21 @@ public class FusionTcpClient {
         reconnectWithBackoff();
     }
 
-    private void reconnectWithBackoff() {
+    > ⚠️ **Incidente 2026-12-06 (Naranjal)** — esa fórmula **desborda un `long`** en el intento ~55:
+> `Math.pow(2, 55) * 5_000` no cabe en 64 bits, el delay sale **negativo**, `vertx.setTimer()`
+> lanza `Cannot schedule a timer with delay < 1 ms` y **el bucle de reconexión muere para
+> siempre**. El bridge estuvo 18 h sin intentar reconectar con el Wayne encendido y alcanzable, y
+> el POS mostraba *“Sin conexión con Fusion Bridge”*.
+>
+> Corregido en **v0.46.2** con `reconnectDelayMs(int)` (saturación: exponente ≤ 20, tope 60 s,
+> mínimo 1 ms) + test de regresión `FusionTcpClientBackoffTest`.
+> **Síntoma de este bug**: `/health` en `DEGRADED`, el surtidor responde a `nc -zv <ip> 3011` y en
+> el log del bridge NO hay intentos nuevos de conexión. Un `systemctl restart fusion-bridge`
+> lo recupera, pero el fix evita que vuelva a quedarse mudo.
+
+private void reconnectWithBackoff() {
         long delayMs = Math.min(60_000L,
-            (long) Math.pow(2, reconnectAttempts) * 5_000L);
+            (long) Math.pow(2, reconnectAttempts) * 5_000L);   // ⚠️ desborda (ver nota)
         reconnectAttempts++;
         vertx.setTimer(delayMs, id -> connect());
     }

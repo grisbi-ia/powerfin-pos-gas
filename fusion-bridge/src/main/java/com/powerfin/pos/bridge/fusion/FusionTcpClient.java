@@ -38,6 +38,9 @@ public class FusionTcpClient {
     private int reconnectAttempts = 0;
     private volatile boolean connected = false;
 
+    private static final long RECONNECT_BASE_MS = 5_000L;
+    private static final long RECONNECT_MAX_MS  = 60_000L;
+
     private static final String[] MANDATORY_SUBSCRIPTIONS = {
         // Use ALL wildcard — individual event subscriptions don't broadcast
         // reliably on this firmware (Rel-5.19.1). ALL ensures we receive
@@ -151,9 +154,30 @@ public class FusionTcpClient {
         reconnectWithBackoff();
     }
 
+    /**
+     * Backoff del reintento de conexión, saturado a un máximo sano.
+     *
+     * Antes (≤ v0.46.1) era:
+     * <pre>(long) Math.pow(2, reconnectAttempts) * 5_000L</pre>
+     * y la **multiplicación desbordaba un {@code long}** alrededor del intento
+     * 55: el resultado salía negativo, `vertx.setTimer()` lanzaba
+     * {@code IllegalArgumentException: Cannot schedule a timer with delay < 1 ms}
+     * y el bucle de reconexión **moría para siempre**. En producción
+     * (NEOGUAYAS Naranjal, 2026-12-06 04:00) el bridge quedó 18 h sin intentar
+     * reconectar aunque el surtidor ya respondía: el POS mostraba
+     * “Sin conexión con Fusion Bridge” con el Wayne encendido.
+     *
+     * Con saturación (exponente ≤ 20 → 2^20 × 5 s cabe de sobra en un long)
+     * el peor caso es {@link #RECONNECT_MAX_MS}.
+     */
+    static long reconnectDelayMs(int attempts) {
+        int exponent = Math.min(Math.max(attempts, 0), 20);
+        long delay = (1L << exponent) * RECONNECT_BASE_MS;
+        return Math.max(1L, Math.min(RECONNECT_MAX_MS, delay));
+    }
+
     private void reconnectWithBackoff() {
-        long delayMs = Math.min(60_000L,
-            (long) Math.pow(2, reconnectAttempts) * 5_000L);
+        long delayMs = reconnectDelayMs(reconnectAttempts);
         reconnectAttempts++;
         Log.info(String.format("Reconnecting in %dms (attempt %d)",
             delayMs, reconnectAttempts));

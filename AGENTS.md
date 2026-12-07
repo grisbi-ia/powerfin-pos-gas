@@ -373,6 +373,16 @@ Ready for production integration with POS frontend.
       `powerfin-gas` sin la contraseña de PostgreSQL hardcodeada (lee `backend/.env`) y con
       soporte root/sin `sudo`; watchdog del bridge tratando **503 como DEGRADED** (no cuelgue;
       solo `000` cuenta); `psycopg2-binary` (driver sync de Alembic); volcado inicial de Naranjal.
+- [x] **2026-12-06 (v0.46.2)**: **el bucle de reconexión del bridge moría para siempre.** El
+      backoff hacía `(long) Math.pow(2, attempts) * 5_000L`, que **desborda un `long`** en el
+      intento ~55 → delay **negativo** → `vertx.setTimer()` lanza
+      `Cannot schedule a timer with delay < 1 ms` y el `catch` no existe: **el bridge dejó de
+      intentar reconectar**. En Naranjal estuvo 18 h `DEGRADED` con el Wayne encendido y
+      alcanzable (`nc -zv 192.168.0.20 3011` OK) y el POS mostrando *“Sin conexión con Fusion
+      Bridge”*. Fix: `reconnectDelayMs(int)` con saturación (exponente ≤ 20, tope 60 s, mínimo
+      1 ms) + `FusionTcpClientBackoffTest`. **Síntoma para reconocerlo**: `/health` DEGRADED, el
+      surtidor responde al TCP y en el log del bridge **no hay intentos nuevos**. Tests bridge:
+      **88**. Ver `docs/FUSION_BRIDGE.md`.
 - [x] **2026-12-06 (v0.46.1)**: **cuadre de caja: la transferencia recibida ya no se cuenta dos
       veces.** `_compute_shift_summary` sumaba `INCOME + TRANSFER_IN` en `income` y además
       reportaba `transfers_recv_amount` aparte → el *Resumen de Caja* mostraba el monto en
