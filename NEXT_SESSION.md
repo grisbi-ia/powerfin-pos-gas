@@ -156,6 +156,17 @@ atrapaba el nullish coalescing). Tests: 2 nuevos en `test_api_auth.py`.
 
 ### Otros pendientes detectados hoy
 
+- [ ] **`fusion-bridge` loguea ~1.048 WARN/día de "Unhandled event (new Wayne event type?)"**, todos del
+      **tráfico interno de la consola Fusion**, no nuestro: `REQ_GET_SALE_DETAIL` y
+      `REQ_PAYMENT_CLEAR_SALE` con `TY=MOD_TICKET`, `PM=0`, `PTY=SSF_TRANS_PAY_TYPE_AUTOMATIC`. El bridge se
+      suscribe a `ALL` y no reconoce esos eventos, así que los grita como WARN (también el
+      `RES_PAYMENT_CLEAR_SALE` con `MSG=SSF_TRANS_PAY_ERROR_SALE_ALREADY_CLEARED`). **No afecta la venta**
+      (la venta 254 se cobró y facturó normal), pero ensucia el log y esconde WARN reales. Fix sugerido:
+      bajar esos eventos conocidos a DEBUG o filtrarlos en `FusionEventHandler`.
+- [ ] **`npm run build` del POS emite un aviso de CSS** (`Expected identifier but found "-"`,
+      `css-syntax-error`) del minificador sobre clases de Tailwind con valores arbitrarios. El build
+      termina OK; revisar cuando se toque el frontend.
+
 - [ ] **PAUTE: el Admin está publicado en internet** (`https://neoguayas-paute.apx5.com/` sirve el panel y
       `/api/admin/auth/login` responde sin restricción). El rate limiting del `estacion.sh` **no** lo cubre
       porque PAUTE tiene su propio vhost y no hay SSH desde desarrollo. Restringir a LAN/Tailscale como
