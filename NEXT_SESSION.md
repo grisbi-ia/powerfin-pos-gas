@@ -95,22 +95,29 @@ schema de respuesta (`dispatches.py:936`, tomado del JWT); `dispatch_payments` n
 - Auditoría posterior: **0 vehículos con dueño distinto al titular del contrato**, 0 placas duplicadas o
   con variantes, 0 placas en dos contratos.
 
-### Deploy pendiente (acordado con el usuario: **de noche**, sin ventas en curso)
+### Deploy v0.46.3 — DESPLEGADO en Naranjal el 2026-12-07 20:50
 
-Hay **4 archivos modificados, sin commit ni tag**. Ninguno se desplegó todavía:
+Commit `7bf8a7a`, tag **`v0.46.3`** (en `origin`). Ventana aprovechada con la estación sin clientes
+(**0 despachos activos**, 0 ventas en los 5 min previos). Respaldo previo:
+`powerfin_gas_20261207_203930.sql` (2,4 MB). **Solo backend + nginx**: el bridge, el POS y el Admin
+no se tocaron (no cambiaron). `alembic current` sigue en `c9d0e1f2a3b4` (sin migraciones).
 
 | Archivo | Fix |
 |---|---|
 | `pos_backend/app/api/dispatches.py` | `from sqlalchemy import select, text` — `complete_dispatch_by_pump` daba **`NameError: name 'text' is not defined`** (500) y dejaba muerto el fallback "celular apagado / PAY_IN sin orderId" |
-| `pos_backend/app/services/key49_service.py` | Elimina el fallback silencioso `rate=15.0` y el `RATE_CODE_BY_PERCENT.get(pct, "2")` que caía a 12 % en silencio. Ahora un `tax_rate` ausente o sin código **falla explícito** (payload `None` / `errors`) en vez de inventar la tarifa. Agrega 14 % → código `"3"` |
-| `pos_backend/app/services/auth_service.py` | `authenticate_user` ahora exige **`is_active`**: un usuario desactivado ya no puede entrar al POS ni al Admin |
-| `scripts/estacion.sh` | **Rate limiting de login** por IP (`limit_req_zone` en `/etc/nginx/conf.d/powerfin-auth-ratelimit.conf`, default 15 rpm + burst 5) para `/api/pos/auth/login` y `/api/admin/auth/login`, en los dos vhosts |
+| `pos_backend/app/services/key49_service.py` | Elimina el fallback silencioso `rate=15.0` y el `RATE_CODE_BY_PERCENT.get(pct, "2")` que caía a 12 % en silencio. Un `tax_rate` ausente o sin código **falla explícito**. Agrega 14 % → código `"3"` |
+| `pos_backend/app/services/auth_service.py` | `authenticate_user` ahora exige **`is_active`**: un usuario desactivado ya no entra al POS ni al Admin |
+| `scripts/estacion.sh` | **Rate limiting de login** por IP (`limit_req_zone` en `/etc/nginx/conf.d/powerfin-auth-ratelimit.conf`, 15 rpm + burst 5) en los dos vhosts. De paso se corrigieron 2 defectos del template: una línea del bloque `/bridge/` que se generaba pegada y un comentario con backticks que el shell ejecutaba |
 
-Tests locales: `test_api_auth`, `test_auth_service`, `test_api_admin_auth`, `test_key49_*` → **40 passed**;
-`test_api_dispatch` → **22 passed**. Falta correr la suite completa antes de desplegar.
+**Verificado después del deploy**
+- `pos-backend` activo desde **20:50:29**; `/health` → `{"status":"ok"}`; **0 tracebacks** en el journal.
+- **`complete-by-pump` ya responde 200** (`{"status":"ok","detail":"no hose found"}` con bomba 99) — antes 500.
+- Login POS y Admin → **401** con credenciales falsas (endpoint sano); ráfaga de 12 intentos → **5×401 y luego 429** (rate limit activo).
+- POS `:443` → 200, Admin `:8443` → 200, `fusion-bridge` **UP** con `fusionConnected: true` y los 6 surtidores `IDLE` (no se reinició).
+- Tests antes de desplegar: **660 passed** (suite completa, 6m52s).
 
-**Orden sugerido de la ventana**: `./scripts/estacion.sh naranjal deploy backend` → `estacion.sh naranjal nginx`
-(después de cerrar turnos) → `/health` + un despacho de prueba + verificar el retry SRI.
+**Pendiente de esta ventana**: una **venta real** (autorizar → despachar → cobrar → ticket) para
+confirmar el flujo completo y el SRI. `DEBUG=true` se dejó como estaba (decisión del usuario).
 
 ### Otros pendientes detectados hoy
 
