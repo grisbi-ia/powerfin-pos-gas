@@ -577,6 +577,43 @@ Ready for production integration with POS frontend.
 
 ## Deploy (resumen — ver docs/DEPLOY_QUICK.md)
 
+### Regla: **ningún deploy sin orden explícita del humano**
+
+Un deploy a producción se hace **solo cuando el usuario lo ordena**, con la estación **sin clientes**
+y con todo preparado de antemano, para que el corte sea mínimo (~1 s). El objetivo es no perder un
+despacho de combustible en curso.
+
+**Fuera de la ventana — preparar, sin tocar producción**
+
+1. Código cerrado y **suite completa de tests en verde**.
+2. `git commit` + `git tag` hechos (el repo es el respaldo).
+3. Resumen al usuario: qué cambia y qué riesgo tiene.
+4. **Esperar la orden.** No desplegar “para terminar bien” una tarea ni como paso de verificación.
+   Tampoco editar archivos por iniciativa propia: las mejoras se proponen.
+
+**Ventana — solo con la orden dada**
+
+5. Verificar y **reportar antes de ejecutar**:
+   - `0` despachos en curso (`status IN ('AUTHORIZED','COMPLETED')`)
+   - surtidores en `IDLE` (`curl -s http://<servidor>:8090/api/dispensers`)
+   - el usuario confirma que **no hay clientes en patio**
+6. Desplegar (rsync + restart; medido **~3 s** totales, **~1 s de corte**):
+
+   ```bash
+   ./scripts/estacion.sh naranjal deploy backend --host remote   # Naranjal (vía vigente)
+   ./scripts/deploy-to-server.sh backend                          # PAUTE
+   ```
+
+7. Verificar **sin esperar ventas**: `systemctl is-active pos-backend`, `/health`, 0 tracebacks en
+   `journalctl`, `md5sum` servidor vs local y (desde v0.46.7) los tres loops en el journal
+   (`pos.cleanup`, `pos.sri_sync`, `pos.key49`).
+8. Si algo falla: **rollback** re-desplegando el tag anterior (~3 s). `/opt/powerfin/pos` **no** es
+   repo git, así que no existe `git checkout` en el servidor.
+
+> El deploy **no** compila el backend ni instala dependencias. Si cambia `requirements.txt` o
+> `package.json`, hay pasos manuales extra: eso ya **no** es una ventana de segundos y necesita su
+> propia autorización.
+
 ```bash
 # Desde la máquina dev (2 rutas según red)
 ./scripts/deploy-to-server.sh all          # → Tailscale app@100.97.47.123 (default)
