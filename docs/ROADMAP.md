@@ -804,6 +804,41 @@ producto y por hora/día/mes, respetando el costo de compra vigente en cada fech
 
 ---
 
+## Post-FASE 17 — Clave de acceso SRI propia + actualización de PAUTE (2026-12-08)
+
+### Objetivo
+
+Que la **clave de acceso impresa en el ticket sea la misma que el SRI autoriza**, con el POS como
+autoridad de la clave (Key49 como transporte + firma). Y poner **PAUTE al día** con Naranjal.
+
+### Entregado
+
+```
+✅ v0.46.6  DV correcto (11→0, 10→1) — antes 10,6 % (Naranjal) y 8,9 % (PAUTE) salían inválidas
+✅ v0.46.6  Código numérico determinista (sha256 estab|punto|secuencial) — reintento/reimpresión estable
+✅ v0.46.6  issue_date derivada de la clave (evita DATE_MISMATCH en reenvíos)
+✅ v0.46.6  access_key_mismatches(): validaciones de Key49 replicadas y registradas antes de enviar
+✅ v0.46.6  Clave ausente/inválida → regenerada antes de enviar (nunca se envía una clave rota)
+✅ v0.46.7  Cierre de turno bloqueado si hay despachos AUTHORIZED (venta en curso)
+✅ v0.46.7  Logging de los loops de fondo (cleanup / sri_sync / sri_retry) visible en el journal
+✅ v0.46.8  Deploy: chown + limpieza de __pycache__ tras alembic y tras cada npm run build
+✅ Key49 activó la validación (2026-12-08 10:41) y YA USA NUESTRA CLAVE, en las dos estaciones
+✅ PAUTE v0.40.10 → v0.46.7 (migraciones, CREDITPU/CREDITPR, sri_code 19 de la tarjeta)
+✅ Informe al proveedor: docs/key49/CASO_CLAVE_ACCESO.md · análisis interno: IMPACTO_MODO_CLIENTE.md
+```
+
+### Pendiente
+
+```
+☐ 23 facturas de jun/jul ($418,76) en el tenant viejo de Key49 — decisión fiscal
+☐ PAUTE: 37 ventas CNT EP ($1.206,14) esperando liquidación y 101 FAILED ($1.473,06)
+☐ PAUTE: venta de prueba con TARJETA (confirmar sri_code 19) y rate limiting del login
+☐ Naranjal: CHECK con sri_code 20 (debería ser 21)
+☐ Histórico: ~41.667 comprobantes con clave impresa distinta a la autorizada (solo conciliación)
+```
+
+---
+
 ## Orden de lectura de documentos para AGENTS Code
 
 **Fase 1 (FusionBridge):**

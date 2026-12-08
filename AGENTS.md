@@ -441,6 +441,27 @@ Ready for production integration with POS frontend.
       fase; `ZZZ9999` se resuelve con un vehículo creado a mano; factura global y NC son del ERP.
 
 **Próximas tareas (fuente viva: NEXT_SESSION.md).**
+- [x] **v0.46.6 (2026-12-08) — clave de acceso SRI correcta y Key49 activado.** `_modulo_11`
+      devolvía `0` cuando `11 − (suma mod 11) == 10` (el SRI mapea ese caso a **`1`**): 10,6 % de las
+      claves de Naranjal y 8,9 % de PAUTE salían inválidas. Ahora: DV correcto (validado contra 296
+      claves reales), **código numérico determinista** (sha256 de `estab|punto|secuencial`, nunca
+      `random`) y **`issue_date` leída de la clave** (no “hoy”). Key49 activó su validación a las
+      **10:41** y desde entonces `access_key == key49_access_key` en las dos estaciones, 0 rechazos.
+      Detalle: `docs/key49/CASO_CLAVE_ACCESO.md`.
+- [x] **v0.46.7 — cierre de turno bloqueado con despachos `AUTHORIZED`** (una venta en curso podía
+      quedar fuera del cuadre; caso real de **46 min** por la **pistola mal asentada**) y **logging de
+      los tres loops de fondo** (uvicorn dejaba el root logger en `WARNING` y sus `logger.info` se
+      perdían). Tests: 705.
+- [x] **v0.46.8 — deploy sin romper el servicio**: `chown` + limpieza de `__pycache__` después de
+      `alembic` y después de cada `npm run build` (ver la regla de deploy).
+- [x] **PAUTE actualizado `v0.40.10` → `v0.46.7`**: migraciones `b7c8d9e0f1a2` y `c9d0e1f2a3b4`,
+      `CREDITPU`/`CREDITPR` activos con su `credit_contract_type`, `CAJ000003` corregido a
+      `sri_code 19`, contratos 1/2/4 con los 3 combustibles.
+- [ ] **23 facturas de jun/jul ($418,76)**: están en el **tenant viejo** de Key49 (anterior al
+      5-ago) y no se pueden reconciliar con la API key actual. Decisión fiscal pendiente.
+- [ ] PAUTE: 37 ventas CNT EP ($1.206,14) esperando liquidación, 101 `FAILED` ($1.473,06) que no se
+      reintentan solos, venta de prueba con TARJETA (`sri_code 19`), rate limiting del login.
+- [ ] Naranjal: `CHECK` tiene `sri_code 20` y debería ser `21`.
 - [x] **2026-09-13**: `scripts/limpiar_ids_invalidos.py --apply` ejecutado → **198 clientes**
       con `id_number = NULL` (respaldo CSV en `/tmp/ids_invalidos_backup_20260914_023929.csv`).
       El POS ahora pedirá la cédula en su próximo despacho. Backlog de 23 facturas jun/jul
@@ -609,6 +630,16 @@ despacho de combustible en curso.
    (`pos.cleanup`, `pos.sri_sync`, `pos.key49`).
 8. Si algo falla: **rollback** re-desplegando el tag anterior (~3 s). `/opt/powerfin/pos` **no** es
    repo git, así que no existe `git checkout` en el servidor.
+
+> **`alembic` corre como root y deja `__pycache__` de root.** El unit de `pos-backend` trae un
+> `ExecStartPre` que borra `__pycache__` **como `app`**: con directorios de root ese `rm` devuelve 1,
+> el `ExecStartPre` falla y **el servicio no arranca** (PAUTE, 2026-12-08: migraciones aplicadas y
+> backend caído). Desde **v0.46.8** el script hace `chown -R app:app` + limpia el caché después de
+> migrar; y después de cada `npm run build` devuelve `.svelte-kit`, `build` y `node_modules/.vite`
+> a `app`. Si alguna vez se toca el script, **no quitar esos `chown`**.
+
+> **`sudo` por estación**: Naranjal tiene `app ALL=(ALL) NOPASSWD: ALL`; PAUTE **pide contraseña**,
+> así que allá el deploy lo dispara el humano (`ssh -t app@100.97.47.123 'sudo powerfin-gas deploy-all'`).
 
 > El deploy **no** compila el backend ni instala dependencias. Si cambia `requirements.txt` o
 > `package.json`, hay pasos manuales extra: eso ya **no** es una ventana de segundos y necesita su

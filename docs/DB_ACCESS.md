@@ -1,6 +1,16 @@
 # Acceso a base de datos — PROD
 
-## Datos de conexión
+> ⚠️ **Cada estación tiene su propia BD.** Los datos de este documento (**`100.97.47.123`**) son de
+> **NEOGUAYAS PAUTE**. Para **NARANJAL** (`100.100.51.22`) el usuario de soporte **no es
+> `agent_llm`** (solo existe en PAUTE): se usa **`postgres`**, con las credenciales en
+> `docs/estaciones/neoguayas-naranjal/CREDENCIALES.md` (gitignored — no versionar).
+>
+> | Estación | Host (Tailscale) | Base | Usuario de soporte |
+> |---|---|---|---|
+> | NEOGUAYAS PAUTE | `100.97.47.123` | `powerfin_gas` | `agent_llm` (lectura + escritura) |
+> | NEOGUAYAS NARANJAL | `100.100.51.22` | `powerfin_gas` | `postgres` (lectura + escritura) |
+
+## Datos de conexión (PAUTE)
 
 | Campo | Valor |
 |---|---|

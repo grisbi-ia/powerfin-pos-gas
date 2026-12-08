@@ -1,12 +1,17 @@
 # Impacto verificado del "modo CLIENT" de Key49 — interno Powerfin
 
+> ✅ **CERRADO el 2026-12-08.** La validación se activó a las **10:41** y desde entonces
+> `access_key == key49_access_key` en las dos estaciones (Naranjal 2/2, PAUTE 2/2, 0 rechazos).
+> El DV se corrigió en `v0.46.6`, desplegado en Naranjal y en PAUTE (actualizada a `v0.46.7` el mismo
+> día). Este documento queda como **registro del análisis de riesgo** previo a la activación.
+>
 > **Uso interno.** No enviar a Key49. Es la verificación de la respuesta de Key49
 > (`docs/key49/CASO_CLAVE_ACCESO.md` §8) contra nuestras dos estaciones en producción.
 > **Fecha:** 2026-12-08 · Verificado con consultas de solo lectura a ambas BD y a la API de Key49.
 
 ---
 
-## 1. Lo esencial
+## 1. Lo esencial (estado al momento del análisis, **antes** de la activación)
 
 Key49 **ya desplegó su cambio**: si enviamos la `access_key`, la **valida y la usa** (y si es inválida,
 responde `400` con el motivo); si **no** la enviamos, la genera él y emite igual. Es decir: el fallback

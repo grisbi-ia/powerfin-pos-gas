@@ -1,8 +1,62 @@
 # PROGRESS.md — Powerfin POS · Historial cronológico de cambios
 
-> Última actualización: **2026-11-21** · Rama: `main` · HEAD: `v0.40.10`
+> Última actualización: **2026-12-08** · Rama: `main` · HEAD: `v0.46.8`
+>
+> Las versiones `v0.41.0 → v0.46.5` están resumidas en `NEXT_SESSION.md` y `AGENTS.md`; acá se
+> registran las de esta sesión y las siguientes.
 
 ---
+
+## v0.46.8 (2026-12-08) — El deploy ya no puede tumbar el servicio
+
+- **Incidente en PAUTE**: la actualización `v0.40.10 → v0.46.7` aplicó las dos migraciones y después
+  **el backend no arrancó**. Causa: `deploy-backend` corre `alembic` **como root**, que deja
+  `__pycache__` propiedad de root; el unit de `pos-backend` trae un `ExecStartPre` que borra
+  `__pycache__` **como `app`**, ese `rm` devuelve 1, el `ExecStartPre` falla y systemd **no inicia**
+  el servicio (`status=1/FAILURE`). Quedó una estación con el esquema migrado y sin backend.
+- **Fix** en `scripts/powerfin-gas`: tras `alembic upgrade head` se purga `__pycache__` y se hace
+  `chown -R app:app` del árbol **antes** del restart (sirve también para `migrate-db` suelto); y
+  después de cada `npm run build` se devuelven `.svelte-kit`, `build` y `node_modules/.vite` a `app`
+  (antes solo se hacía *antes* del build, así que los artefactos nuevos quedaban de root y el dev
+  server fallaba con `EACCES`).
+- CLI `v0.46.8` copiado a los dos servidores (Naranjal usa symlink `/usr/local/bin/powerfin-gas →
+  /home/app/bin/powerfin-gas`; PAUTE lo tiene como archivo).
+
+## v0.46.7 (2026-12-08) — Cierre de turno con venta en curso + loops visibles
+
+- **Guard de cierre**: `close_shift` bloqueaba solo despachos `COMPLETED`; un despacho `AUTHORIZED`
+  (venta en curso) podía cerrarse dentro de un turno ya cerrado y esa plata quedaba **fuera del
+  cuadre**. Caso real: `OV-20261208083658-218` estuvo **46 min** en `AUTHORIZED` en Naranjal porque
+  **la pistola no estaba bien asentada** — el surtidor quedó `FUELLING` y el `PAY_IN` no llegó hasta
+  que se asentó (cerró solo: $35,00 cobrados, factura `NOTIFIED`). Ahora devuelve **409** con un
+  mensaje accionable. **Regla: nunca cancelar un despacho en `FUELLING`** — se pierde el combustible.
+- **Logging de los loops**: uvicorn deja el root logger en `WARNING`, así que los `logger.info` de
+  `dispatch_cleanup`, `sri_retry` y `sri_sync` se descartaban y los loops **parecían muertos** (fue lo
+  que hizo pensar que la limpieza de huérfanos no corría). `main.py` ahora les da handler a los
+  namespaces `app` y `pos` sin duplicar la salida de uvicorn.
+- Tests: **705**.
+
+## v0.46.6 (2026-12-08) — Clave de acceso SRI correcta (y Key49 empieza a respetarla)
+
+- **Síntoma de partida**: en Naranjal solo **30 de 265** claves impresas coincidían con la registrada
+  por Key49; el ticket mostraba una clave que **no existía en el SRI**.
+- **Causa 1 — bug nuestro**: `_modulo_11` devolvía `0` cuando `11 − (suma mod 11) == 10`, y el SRI
+  mapea ese caso a **`1`**. Tasa medida: **Naranjal 10,6 %** (29/274), **PAUTE 8,9 %** (3.806/42.649).
+- **Causa 2 — bug de Key49**: `persistNewDocument` no guardaba `request.access_key` y `SignConsumer`
+  generaba otra en silencio; la del cliente solo se respetaba al **reciclar** una factura rechazada
+  (por eso los “cortes” del 13-sep en PAUTE y del 7-dic 15:20 en Naranjal: dejaron de reenviar).
+- **Fix**: DV con la regla `11→0 / 10→1` (validado contra **296 claves reales** de Key49, 296/296);
+  **código numérico determinista** (`sha256("powerfin-pos/sri/codigo-numerico/v1|estab|punto|secuencial")`,
+  namespace fijo) para que un reintento o una reimpresión reproduzcan la clave impresa; **`issue_date`
+  leída de la clave** en vez de “hoy” (evita `DATE_MISMATCH`); `access_key_mismatches()` replica las
+  validaciones de Key49 y queda en el log; una clave ausente o inválida se **regenera antes de enviar**.
+- **Activación**: Key49 activó su validación el **2026-12-08 10:41** (corte verificado entre
+  `002-202-000000303` a las 10:37, reemplazada, y `002-201-000000025` a las 10:41, respetada). Desde
+  entonces `access_key == key49_access_key` en **las dos estaciones**, 0 rechazos.
+- **PAUTE** se actualizó de `v0.40.10` a `v0.46.7` el mismo día (migraciones `b7c8d9e0f1a2` y
+  `c9d0e1f2a3b4`, `CREDITPU`/`CREDITPR` activos, `CAJ000003` con `sri_code 19`, contratos 1/2/4 con
+  los 3 combustibles).
+- Tests: **702**.
 
 ## v0.40.10 (2026-11-21) — Fix: fuga de suscripciones SSE en FusionBridge (OOM)
 

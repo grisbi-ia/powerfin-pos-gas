@@ -1,5 +1,109 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 📌 Resumen de la sesión 2026-12-08 (clave de acceso SRI + PAUTE actualizado + Key49 activado)
+
+**Versión: `v0.46.8`** · `main` y tags en `origin` · **Naranjal y PAUTE corriendo `v0.46.7`** (el
+`v0.46.8` es solo el script de deploy, ya copiado a los dos servidores).
+
+**Resultado de la jornada:** se corrigió la generación de la clave de acceso SRI, **Key49 activó su
+validación** y desde las **10:41** la clave que imprimimos **es la misma que queda autorizada en el
+SRI**, en las dos estaciones. PAUTE se actualizó de `v0.40.10` a `v0.46.7`.
+
+### 1. Auditoría de la operación de Naranjal → la clave impresa no existía en el SRI
+
+Revisando la venta del 07-08 dic se detectó que **solo 30 de 265** claves impresas coincidían con la
+que Key49 registró: el ticket llevaba `dispatch.access_key` (generada por nosotros, con código
+numérico **aleatorio**) mientras Key49 guardaba la suya. Dos causas:
+
+1. **Bug nuestro**: `_modulo_11` devolvía `0` cuando `11 - (suma mod 11) == 10`, y el SRI mapea ese
+   caso a **`1`**. Medido: **Naranjal 29/274 (10,6 %)**; **PAUTE 3.806/42.649 (8,9 %)**.
+2. **Bug de Key49**: `persistNewDocument` no guardaba `request.access_key` y `SignConsumer` generaba
+   otra en silencio. Su clave solo se respetaba en el **reciclado de rechazadas** — de ahí los
+   “cortes” que veíamos (13-sep en PAUTE, 7-dic 15:20 en Naranjal): dejaron de reenviar rechazos.
+
+**Fix (v0.46.6)** en `access_key_service.py`:
+- DV con la regla correcta (`11 → 0`, `10 → 1`), validada contra **296 claves reales** de Key49 (296/296).
+- **Código numérico determinista**: `SHA-256("powerfin-pos/sri/codigo-numerico/v1|estab|punto|secuencial")`
+  → un reintento o una reimpresión reproducen la clave impresa (antes `random`).
+- **`issue_date` se lee de la clave**, no de “hoy” → evita `DATE_MISMATCH` al reenviar.
+- `access_key_mismatches()` replica localmente las validaciones de Key49 (DV, fecha, serie,
+  secuencial, RUC, ambiente, tipo de emisión, tipo de comprobante) y queda en el log antes de enviar.
+- Si la clave falta o es inválida se **regenera antes de enviar** (WARNING), y nunca se envía una
+  clave que sepamos inválida. El `except Exception: pass` de `create_dispatch` pasó a `logger.exception`.
+
+**Activación del lado de Key49**: verificada entre **10:37:22** (`002-202-000000303`, todavía
+reemplazada) y **10:41:02** (`002-201-000000025`, ya con la nuestra). Desde entonces:
+**Naranjal 2/2 y PAUTE 2/2 con `access_key == key49_access_key`, 0 rechazos.**
+
+Detalle completo: `docs/key49/CASO_CLAVE_ACCESO.md` (informe al proveedor + §9) y
+`docs/key49/IMPACTO_MODO_CLIENTE.md` (análisis interno).
+
+### 2. v0.46.7 — dos correcciones que salieron de la operación
+
+- **Cierre de turno con despachos `AUTHORIZED`**: el guard solo miraba `COMPLETED`. Una venta en
+  curso podía cerrarse dentro de un turno ya cerrado, dejando esa plata fuera del cuadre. Caso real:
+  `OV-20261208083658-218` estuvo **46 min** en `AUTHORIZED` porque **la pistola no estaba bien
+  asentada** (el pump quedó en `FUELLING` y el `PAY_IN` no llegó hasta que se asentó). Se resolvió
+  solo al asentar la pistola: $35,00 cobrados y factura `NOTIFIED`. **No cancelar nunca un despacho
+  en `FUELLING`** — se pierde el combustible ya entregado.
+- **Logging de los loops de fondo**: uvicorn deja el root logger en `WARNING`, así que los
+  `logger.info` de `dispatch_cleanup`, `sri_retry` y `sri_sync` se descartaban y los loops parecían
+  muertos. Ahora `main.py` les da handler a los namespaces `app` y `pos`.
+
+Tests: **705**.
+
+### 3. v0.46.8 — el deploy de PAUTE tumbó el backend (y su fix)
+
+`sudo powerfin-gas deploy-all` en PAUTE aplicó las dos migraciones correctamente pero **el backend no
+arrancó**: `deploy-backend` corre `alembic` **como root**, deja `__pycache__` de root, y el
+`ExecStartPre` del unit (que corre como `app`) falla al borrarlos → `status=1/FAILURE`.
+Fix en `scripts/powerfin-gas`: tras `alembic upgrade head` se purga `__pycache__` y se hace
+`chown -R app:app` del árbol **antes** del restart; igual después de cada `npm run build`
+(`.svelte-kit`, `build`, `node_modules/.vite`), que antes quedaban de root y rompían el dev server.
+CLI `v0.46.8` copiado a **los dos** servidores.
+
+### 4. PAUTE actualizado (`v0.40.10` → `v0.46.7`)
+
+- SSH: no había llave (el ficha decía “roto”); se agregó con `ssh-copy-id`. **`sudo` pide contraseña**
+  (Naranjal tiene `NOPASSWD: ALL`) → el deploy lo ejecutó el usuario con `ssh -t … deploy-all`.
+- **Preflight que evitó sorpresas**: `psycopg2 2.9.12` ya instalado, `pos/package.json` y
+  `admin/package.json` **sin cambios** (no hizo falta `npm install`), `app/config.py` **sin cambios**
+  (no hay variables nuevas), 412 GB libres, discos/pertenencias en `app`.
+- **Migraciones**: `a1b2c3d4e5f6 → b7c8d9e0f1a2 → c9d0e1f2a3b4` ✅.
+- **Datos**: contratos 1-VILLA, 2-NEOGUAYAS y 4-GRISBI recibieron los 3 combustibles
+  (`credit_contract_products`, `amount` = cupo del contrato); `CREDITPU`/`CREDITPR` **activados**
+  con su `credit_contract_type`; `CAJ000003` (TARJETA) corregido a **`sri_code = 19`** (estaba en `20`
+  = transferencia).
+- **PAUTE corre Python 3.13** (Naranjal y dev, 3.10). El código importa sin problemas.
+
+### 5. Datos corregidos a mano en Naranjal (solo SQL)
+
+- 5 facturas pasaron de EFECTIVO a TRANSFERENCIA y **3 volvieron a EFECTIVO** (el cliente pagó en
+  efectivo): `002-201-000000022`, `002-201-000000023`, `002-202-000000295`. Quedan en TRANSFERENCIA
+  `002-201-000000020` (ref. `410000341449912`) y `002-202-000000279` (ref. `734923020900`).
+- Ojo con la serie: `002-002-*` **no existe**; Naranjal emite en `002-201/202/203`.
+- **La factura electrónica no cambia** con estos cambios (se emitió con `01`/EFECTIVO): son ajustes
+  contables. Un cambio fiscal requiere nota de crédito.
+
+### Pendientes (fuente viva)
+
+- [ ] **23 facturas de jun/jul ($418,76)** sin emitir, en el **tenant viejo** de Key49 (anterior al
+      5-ago): con la API key actual no se pueden reconciliar. El `sri_retry` las reporta como
+      `expired` en cada ciclo. Decisión fiscal pendiente.
+- [ ] **PAUTE: 37 ventas a crédito de CNT EP** ($1.206,14, `PENDING_BULK_INVOICE`) esperando la
+      liquidación consolidada; y **101 `FAILED`** por cédula/RUC inválidos ($1.473,06, anteriores a
+      v0.38.0) que no se reintentan solos.
+- [ ] **PAUTE: probar una venta con TARJETA** para confirmar el `sri_code 19` corregido.
+- [ ] **Naranjal: `CHECK` (CHEQUE) tiene `sri_code 20`** y debería ser `21`.
+- [ ] **PAUTE: rate limiting del login** (el Admin está publicado en internet; su vhost no lo gestiona
+      `estacion.sh`).
+- [ ] **PAUTE: usuarios inactivos** `fcalle` y `aaraujo` ya no pueden entrar (cambio de
+      comportamiento del login con `is_active`).
+- [ ] Evaluar **habilitar `NOPASSWD` para `powerfin-gas`** en PAUTE (hoy el deploy exige contraseña).
+- [ ] El backlog anterior sigue vivo (extranjeros sin cédula, crédito POS UX, precios programados,
+      pago mixto, etc.).
+
+
 ## 📌 Resumen de la sesión 2026-12-07 (primera operación real en Naranjal)
 
 **Naranjal arrancó a vender. Tres incidentes en el día, todos resueltos.** Sin commit ni tag todavía:

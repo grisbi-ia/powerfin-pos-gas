@@ -423,8 +423,15 @@ Hay **41.667** documentos emitidos con una clave distinta a la impresa (29.907 d
 
 ## 9. Qué implementamos de nuestro lado (2026-12-08)
 
-Ya está corregido en nuestro código (pendiente de despliegue en las dos estaciones). Esto es lo que
-ahora garantizamos:
+**Estado: corregido, desplegado en las dos estaciones y verificado en producción.**
+
+> **Resultado**: activaron la validación y desde el **2026-12-08 10:41** la `access_key` que
+devuelve el `202` es **idéntica** a la que enviamos, en **NEOGUAYAS NARANJAL** y en
+**NEOGUAYAS PAUTE** (`access_key == key49_access_key`, 0 rechazos). Corte exacto observado:
+`002-202-000000303` a las 10:37 todavía con clave reemplazada; `002-201-000000025` a las 10:41 ya
+con la nuestra.
+
+Esto es lo que garantizamos:
 
 | Regla | Implementación |
 |---|---|

@@ -209,6 +209,18 @@ lo mismo que desplegar: segundos. El pre-deploy (`/home/app/powerfin-deploy/`) s
 | **Deploy completo de backend** | **~5 s** |
 
 El tiempo “de ventana” no lo pone el deploy sino la **verificación**: mirar las siguientes ventas.
+
+---
+
+## Trampas conocidas (leer antes de desplegar)
+
+| Trapa | Síntoma | Qué hacer |
+|---|---|---|
+| **`alembic` como root deja `__pycache__` de root** | El servicio **no arranca**: `ExecStartPre=... status=1/FAILURE` y `rm: cannot remove ... Permission denied`. La BD queda migrada pero la app caída (nos pasó en PAUTE el 2026-12-08). | Desde **v0.46.8** el script hace `chown -R app:app` + limpia `__pycache__` después de migrar. Reparación manual: `sudo chown -R app:app /opt/powerfin/pos/backend && sudo find /opt/powerfin/pos/backend -name '__pycache__' -type d -prune -exec rm -rf {} + && sudo systemctl restart pos-backend` |
+| **`npm run build` como root** | El dev server falla con `EACCES` al siguiente arranque. | Desde **v0.46.8** el script hace `chown` de `.svelte-kit`, `build` y `node_modules/.vite` **después** del build. |
+| **`sudo` pide contraseña** | `sudo powerfin-gas …` no corre en un SSH no interactivo. | Naranjal tiene `NOPASSWD: ALL`. En **PAUTE pide contraseña**: el humano ejecuta `ssh -t app@100.97.47.123 'sudo powerfin-gas deploy-all'`. |
+| **CLI desactualizado en el servidor** | `deploy-*` no conoce los fixes nuevos. | `scp scripts/powerfin-gas app@<IP>:/usr/local/bin/` (Naranjal: el binario es symlink a `/home/app/bin/powerfin-gas`). |
+| **El POS corre `npm run dev`** (ambas estaciones) | — | El `npm run build` del deploy es inocuo y el restart es de segundos. |
 Con el fix de logging (v0.46.7) los loops de fondo escriben en el journal, así que se verifica en
 segundos en lugar de esperar ventas.
 
