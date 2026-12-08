@@ -119,6 +119,24 @@ no se tocaron (no cambiaron). `alembic current` sigue en `c9d0e1f2a3b4` (sin mig
 **Pendiente de esta ventana**: una **venta real** (autorizar → despachar → cobrar → ticket) para
 confirmar el flujo completo y el SRI. `DEBUG=true` se dejó como estaba (decisión del usuario).
 
+### v0.46.4 — el Admin ahora se identifica por estación (2026-12-07 21:02)
+
+El panel de PAUTE y el de Naranjal eran **idénticos**: mismo `<title>` hardcodeado y el mismo
+`commercial_name` (“NEOGUAYAS”) en las dos bases. Ahora `AdminShell.svelte` toma
+**`company_info.city`** (lo único que ya difiere: `NARANJAL` / `PAUTE`) y con eso:
+
+- **título de la pestaña** → `Powerfin GAS · NARANJAL — Admin` (vía `<svelte:head>`);
+- **badge de color** bajo el logo (Naranjal verde esmeralda · PAUTE azul cielo · estación nueva → color
+  estable derivado del nombre);
+- topbar móvil → `NEOGUAYAS · NARANJAL`.
+
+**No se tocó `commercial_name`** a propósito: ese valor **se imprime en el ticket**
+(`locationName`) y aparece en los reportes PDF/Excel, así que cambiarlo habría alterado documentos.
+La factura electrónica no lo usa (el nombre va por el tenant de Key49).
+
+Desplegado solo el **Admin** (`npm run check` 0 errores · `npm run build` OK). Sin cambios en POS,
+backend ni bridge. Para verlo hay que **recargar el panel** (corre como `npm run dev`).
+
 ### Otros pendientes detectados hoy
 
 - [ ] **PAUTE: el Admin está publicado en internet** (`https://neoguayas-paute.apx5.com/` sirve el panel y
