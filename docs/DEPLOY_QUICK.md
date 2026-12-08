@@ -175,13 +175,43 @@ Referencia: `docs/FUSION_BRIDGE.md` → *«Operación: watchdog y techo de memor
 
 ## Rollback rápido
 
-Si algo sale mal y necesitás revertir:
+⚠️ **`/opt/powerfin/pos` NO es un repositorio git**: el deploy copia archivos, no clona. El
+`git checkout` que figuraba acá antes no funcionaba. El rollback real es **volver a desplegar el tag
+anterior desde la máquina de desarrollo**:
 
 ```bash
-# Restaurar código desde git
-cd /opt/powerfin/pos && git checkout <tag-anterior>
-# ... repetir rsync de cada componente
+# 1. (opcional) respaldo de la BD si el cambio tocó datos o migraciones
+ssh app@<IP> 'sudo powerfin-gas backup-db'
+
+# 2. En desarrollo: pararse en el tag bueno y volver a desplegar el componente
+cd ~/grisbiapps/powerfin_pos_gas
+git checkout v0.46.6                      # el último tag que funcionaba
+./scripts/estacion.sh naranjal deploy backend --host remote --yes
+# PAUTE: ./scripts/deploy-to-server.sh backend && (en el servidor) powerfin-gas deploy-backend
+
+# 3. Volver a main
+git checkout main
 ```
+
+Como el backend es Python puro (sin compilar) y el deploy solo copia archivos, volver atrás cuesta
+lo mismo que desplegar: segundos. El pre-deploy (`/home/app/powerfin-deploy/`) siempre tiene la
+última versión subida, así que si algo falló **después** de aplicar, hay que re-subir el tag viejo.
+
+---
+
+## Tiempos reales medidos (Naranjal, 2026-12-08)
+
+| Paso | Tiempo |
+|---|---|
+| `rsync` de `pos_backend/app/` (1,4 MB) por Tailscale | < 1 s (solo diferencias) |
+| Copia en el servidor + `alembic upgrade head` (sin migraciones) | ~1 s |
+| **Corte del servicio** (`systemctl restart pos-backend`) | **~1 s** (shutdown 09:31:56 → startup 09:31:57) |
+| **Deploy completo de backend** | **~5 s** |
+
+El tiempo “de ventana” no lo pone el deploy sino la **verificación**: mirar las siguientes ventas.
+Con el fix de logging (v0.46.7) los loops de fondo escriben en el journal, así que se verifica en
+segundos en lugar de esperar ventas.
+
 
 ---
 

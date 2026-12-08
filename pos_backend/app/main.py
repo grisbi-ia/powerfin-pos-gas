@@ -19,6 +19,29 @@ from app.api.router import router as api_router
 from app.config import settings
 from app.services.dispatch_cleanup import run_cleanup_loop
 
+
+def _configure_app_logging() -> None:
+    """Give our own loggers a handler.
+
+    uvicorn configures only its own loggers and leaves the root logger at
+    WARNING, so every ``logger.info`` from the background loops (orphan cleanup,
+    SRI retry, SRI reconciler) and from the services was silently dropped: the
+    loops looked dead in the journal even though they were running. Only our two
+    namespaces are touched, so uvicorn's output is not duplicated.
+    """
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    )
+    for name in ("app", "pos"):
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.INFO)
+        logger.addHandler(handler)
+        logger.propagate = False
+
+
+_configure_app_logging()
+
 # ═══════════════════════════════════════════════════════════
 # Fix: Pydantic v2 serializes Decimal → str like "123.45".
 # The POS frontend calls .toFixed() on these values, which

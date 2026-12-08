@@ -413,6 +413,25 @@ async def close_shift(
                    "Cobra o cancela todos los despachos antes de cerrar."
         )
 
+    # Guard: block close while a dispatch is still authorised on the pump.
+    # A fuelling sale can stay AUTHORIZED for a long time (nozzle badly seated,
+    # phone lost, PAY_IN missing): closing the shift would leave the money
+    # outside the cuadre because the dispatch would be collected afterwards.
+    in_progress_result = await db.execute(
+        select(func.count()).select_from(Dispatch).where(
+            Dispatch.shift_id == shift_id,
+            Dispatch.status == "AUTHORIZED"
+        )
+    )
+    in_progress_count = in_progress_result.scalar() or 0
+    if in_progress_count > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"No puedes cerrar el turno: hay {in_progress_count} despacho(s) en curso "
+                   "(autorizado, sin cerrar en el surtidor). Asienta la pistola o cancela el "
+                   "despacho antes de cerrar."
+        )
+
     shift.status = "CLOSED"
     shift.closed_at = datetime.now(ECUADOR_TZ)
 
