@@ -120,6 +120,11 @@ cmd_deploy_frontend() {
     (cd "$DEST/pos" && npm run build) || die "Falló la compilación del frontend"
     ok "Frontend compilado"
 
+    # El build corrió como root (sudo): devolver los artefactos a app o el dev
+    # server falla con EACCES en el siguiente arranque.
+    try_root chown -R app:app "$DEST/pos/.svelte-kit" "$DEST/pos/build" \
+        "$DEST/pos/node_modules/.vite" 2>/dev/null || true
+
     restart_service "pos-frontend"
     cmd_clean frontend
 }
@@ -185,6 +190,11 @@ cmd_deploy_admin() {
     info "Compilando admin..."
     (cd "$DEST/admin" && npm run build) || die "Falló la compilación del admin"
     ok "Admin compilado"
+
+    # Igual que el POS: el build como root deja artefactos que el servicio (app)
+    # no puede reescribir.
+    try_root chown -R app:app "$DEST/admin/.svelte-kit" "$DEST/admin/build" \
+        "$DEST/admin/node_modules/.vite" 2>/dev/null || true
 
     restart_service "admin-frontend"
     cmd_clean admin
@@ -412,6 +422,16 @@ cmd_migrate_db() {
     alembic upgrade head || die "Error en migración"
     deactivate
     cd "$here"
+
+    # Alembic corrió como root y deja __pycache__ propiedad de root. El unit de
+    # pos-backend trae un ExecStartPre que borra __pycache__ COMO APP: con
+    # directorios de root ese `rm` devuelve 1, el ExecStartPre falla y systemd
+    # NO arranca el servicio (pasó en PAUTE el 2026-12-08). Limpiar el caché y
+    # devolver el árbol a app ANTES de que el deploy reinicie el servicio.
+    if [ "$(id -u)" -eq 0 ]; then
+        find "$backend_dir" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
+        chown -R app:app "$backend_dir" 2>/dev/null || true
+    fi
 
     ok "Migraciones aplicadas"
 }
