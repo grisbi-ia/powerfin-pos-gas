@@ -47,10 +47,13 @@ class UnsupportedIdTypeError(Exception):
 TAX_RATE_MAP = {
     "0.00": "0", "0.0": "0",
     "0.12": "2", "12.00": "2",
+    "0.14": "3", "14.00": "3",
     "0.15": "4", "15.00": "4",
 }
-# Rate to code
-RATE_CODE_BY_PERCENT = {0: "0", 12: "2", 15: "4"}
+# Rate to code. Codes per docs/key49/API.md (0 %, 12 %, 14 %, 15 %).
+# No default: an unlisted rate returns None so the caller fails loudly instead
+# of stamping a wrong tariff (the old `.get(pct, "2")` silently declared 12 %).
+RATE_CODE_BY_PERCENT = {0: "0", 12: "2", 14: "3", 15: "4"}
 
 # All SRI payment codes come from the payment_methods.sri_code column.
 # No hardcoded mapping — new payment methods only need a DB INSERT.
@@ -142,9 +145,16 @@ def _sri_id_type(person_id_type: str | None) -> str | None:
     return ID_TYPE_MAP.get((person_id_type or "").strip().upper())
 
 
-def _sri_rate_code(tax_rate: float) -> str:
+def _sri_rate_code(tax_rate: float) -> str | None:
+    """SRI tariff code for a tax rate, or None when the rate is not mapped.
+
+    Returning None (instead of a guessed code) is deliberate: an invoice whose
+    `rate_code` disagrees with its `rate` is rejected by the SRI, which is how
+    Naranjal lost every invoice on 2026-12-07 (products configured at IVA 0 %
+    produced rate_code "0" with rate 15).
+    """
     pct = int(round(tax_rate * 100))
-    return RATE_CODE_BY_PERCENT.get(pct, "2")
+    return RATE_CODE_BY_PERCENT.get(pct)
 
 
 def _ecuador_today() -> str:
@@ -216,11 +226,26 @@ async def _build_invoice_payload(
     )
     payments = pay_result.scalars().all()
 
-    # Build items
+    # Build items. The tariff code and the rate travel together and must agree:
+    # an inconsistent pair is what the SRI rejects (see _sri_rate_code).
     items = []
     for det in details:
         prod = prod_map.get(det.product_id)
-        tax_rate_pct = float(det.tax_rate * 100) if det.tax_rate else 15.0
+        if det.tax_rate is None:
+            logger.error(
+                "Dispatch %s: detail %s has no tax_rate — cannot build the SRI "
+                "payload (configure products.tax_type_id)",
+                dispatch.order_id, det.detail_id,
+            )
+            return None
+        rate_code = _sri_rate_code(float(det.tax_rate))
+        if rate_code is None:
+            logger.error(
+                "Dispatch %s: tax_rate %s has no SRI rate_code — refusing to "
+                "guess (see RATE_CODE_BY_PERCENT)",
+                dispatch.order_id, det.tax_rate,
+            )
+            return None
         items.append({
             "main_code": prod.code if prod else "FUEL",
             "description": prod.name if prod else "Combustible",
@@ -230,8 +255,8 @@ async def _build_invoice_payload(
             "discount": 0.0,
             "taxes": [{
                 "code": "2",
-                "rate_code": _sri_rate_code(float(det.tax_rate)),
-                "rate": tax_rate_pct,
+                "rate_code": rate_code,
+                "rate": round(float(det.tax_rate) * 100, 2),
             }],
         })
 
@@ -800,6 +825,18 @@ async def emitir_factura_global(
             select(Product).where(Product.product_id == detail.product_id)
         )).scalar_one_or_none()
 
+        if detail.tax_rate is None:
+            return {"errors": [
+                f"El despacho {d.order_id} no tiene tarifa de impuesto "
+                "configurada; revisar products.tax_type_id antes de facturar."
+            ]}
+        bulk_rate_code = _sri_rate_code(float(detail.tax_rate))
+        if bulk_rate_code is None:
+            return {"errors": [
+                f"El despacho {d.order_id} tiene una tarifa ({detail.tax_rate}) "
+                "sin código del SRI; no se factura adivinando."
+            ]}
+
         items.append({
             "main_code": product.code if product else "FUEL",
             "description": (
@@ -813,8 +850,8 @@ async def emitir_factura_global(
             "discount": 0.0,
             "taxes": [{
                 "code": "2",
-                "rate_code": _sri_rate_code(float(detail.tax_rate)),
-                "rate": float(detail.tax_rate * 100) if detail.tax_rate else 15.0,
+                "rate_code": bulk_rate_code,
+                "rate": round(float(detail.tax_rate) * 100, 2),
             }],
         })
 

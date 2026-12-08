@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -224,7 +224,6 @@ async def create_dispatch(
     # (both checking simultaneously) — released automatically on commit/rollback.
     # Uses raw SQL to bypass SQLAlchemy statement cache (which can return
     # stale results and allow double-authorization).
-    from sqlalchemy import text
     await db.execute(text("SELECT pg_advisory_xact_lock(:hose_id)"), {"hose_id": body.hose_id})
 
     active_result = await db.execute(

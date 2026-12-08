@@ -4,7 +4,7 @@
 > Se escribe **una vez por versión**: lo genérico va acá, lo específico de cada
 > estación va en su ficha (`docs/estaciones/<est>/ESTACION.env`) y en su `BITACORA.md`.
 >
-> Última actualización: **2026-12-06** (v0.46.0)
+> Última actualización: **2026-12-07** (v0.46.3)
 
 ---
 
@@ -35,6 +35,7 @@ git diff --stat <tag-viejo>..<tag-nuevo> -- pos_backend/app pos_backend/alembic 
 | 1 | Leer qué cambia y si toca esquema o Java | el `git diff --stat` de arriba |
 | 2 | Conectividad al servidor | `ssh -o BatchMode=yes app@<IP> 'hostname'` |
 | 3 | Respaldo de la BD | en el servidor: `sudo powerfin-gas backup-db` |
+| 3b | **Datos que bloquean la facturación** (`tax_type_id` = IVA 15 % y productos por contrato) | ver **Paso 4b** |
 | 4 | Subir al pre-deploy | `./scripts/estacion.sh <est> deploy [componentes]` |
 | 5 | Aplicar y reiniciar | el mismo comando hace `powerfin-gas deploy-<comp>` |
 | 6 | Verificar | `powerfin-gas status` + una operación real (ver abajo) |
@@ -46,19 +47,31 @@ reconecta solo en ~10 s).
 
 ---
 
-# PAUTE — ventana de actualización `v0.40.10` → `v0.46.0`
+# PAUTE — ventana de actualización `v0.40.10` → `v0.46.3`
 
 > **Estado del servidor**: `v0.40.10` (commit `2585ad1`, 2026-11-21). Esquema en
-> `a1b2c3d4e5f6`. Este runbook está escrito contra ese estado exacto.
+> `a1b2c3d4e5f6`. Este runbook está escrito contra ese estado exacto, **verificado el
+> 2026-12-07** contra la BD de PAUTE (`alembic_version`, `persons.id_number` = 13,
+> `payment_methods` sin las dos columnas nuevas, `CREDITPU`/`CREDITPR` inactivos).
 >
 > **Alcance del salto**: backend + **FusionBridge** + frontend del POS. El Admin **no**
 > necesita deploy (no cambió una línea de `admin/src`).
 >
-> ⚠️ **Sí se despliega el FusionBridge en esta ventana**: entre `v0.40.10` y `v0.46.0`
-> cambiaron `ReceiptBuilder.java` y `TemplateRenderer.java` (interlineado `ESC 2`,
-> separadores, `[FEED n]`, línea `DESPACHO` en el ticket). El JAR se compila en desarrollo y
-> se copia; al reiniciar, el bridge pierde la conexión TCP con el Synergy y se reconecta
-> solo en ~10 s. **No hacerlo con un despacho en curso.**
+> **`v0.46.3` = `v0.46.2` + los fixes del 2026-12-07.** Si el tag final sale con otro
+> número, cambiarlo acá y en el Paso 8 (es el único lugar donde aparece).
+>
+> ⚠️ **Sí se despliega el FusionBridge en esta ventana**, por dos motivos:
+> 1. **Ticket**: entre `v0.40.10` y `v0.46.3` cambiaron `ReceiptBuilder.java` y
+>    `TemplateRenderer.java` (interlineado `ESC 2`, separadores, `[FEED n]`, línea
+>    `DESPACHO` en el ticket, `CAJERO` en reimpresiones).
+> 2. **Bug de reconexión (v0.46.2)**: el backoff hacía `(long) Math.pow(2, attempts) * 5_000`,
+>    que **desborda un `long`** en el intento ~55 → delay **negativo** → `vertx.setTimer()` lanza
+>    y **el bucle de reconexión muere para siempre**. Un bridge así queda `DEGRADED` con el
+>    Synergy encendido y **no reintenta nunca**; `Restart=always` no lo salva porque el proceso
+>    sigue vivo.
+>
+> El JAR se compila en desarrollo y se copia; al reiniciar, el bridge pierde la conexión TCP
+> con el Synergy y se reconecta solo en ~10 s. **No hacerlo con un despacho en curso.**
 
 ## Qué recibe PAUTE
 
@@ -74,6 +87,11 @@ reconecta solo en ~10 s).
 | Interlineado `ESC 2`, separadores compactos, `[FEED n]` para la firma, `CAJERO` en reimpresiones | **bridge** + backend | **Bajo**, visual. Cambia el aspecto del ticket: conviene reimprimir uno de prueba. |
 | **Migración `c9d0e1f2a3b4`**: `payment_methods.is_counter_payment` + `credit_contract_type` | alembic | **Bajo** (dos columnas + CHECK + dos `UPDATE` de seed). Pero **cambia el comportamiento del cobro**: los métodos de crédito dejan de ser botones. |
 | **Cuadre de caja: transferencia recibida se contaba dos veces** (INGRESOS + TRANSFERENCIAS RECIBIDAS) y el **TOTAL EFECTIVO del ticket salía inflado** | backend + frontend | **Bajo, y es una corrección visible**: el total impreso cambia (a bien) en turnos con transferencias recibidas. El POS dejó de recalcular el total: usa `total_cash` del backend. Verificar con un cierre que tenga transferencia. |
+| **v0.46.2 — reconexión del bridge**: saturación del backoff (exponente ≤ 20, tope 60 s, mínimo 1 ms) | **bridge** | **Bajo**, pero **corrige una falla silenciosa**: sin el fix, el bridge deja de reintentar y el POS muestra *“Sin conexión con Fusion Bridge”* para siempre. Ver §7.6 |
+| **`text` no importado** en `api/dispatches.py` (import local dentro de otra función) | backend | **Bajo**, pero estaba **roto en producción**: `POST /api/pos/dispatches/complete-by-pump` devolvía **500** (`NameError`), así que el fallback “celular apagado / PAY_IN sin `orderId`” nunca funcionaba |
+| **Fallback silencioso de tarifa en Key49**: `rate = 15.0 if not det.tax_rate` + `RATE_CODE_BY_PERCENT.get(pct, "2")` | backend | **Bajo en PAUTE** (tiene `tax_type_id = 1` en los 3 productos), **crítico si un producto quedara en IVA 0 %**: mandaba `rate_code 0` con `rate 15` y **el SRI rechazaba todas las facturas** (fue el incidente del 2026-12-07 en Naranjal). Ahora falla explícito en vez de inventar la tarifa |
+| **`is_active` en el login** (`authenticate_user`) | backend | **Cambio de comportamiento**: un usuario desactivado **deja de poder entrar** al POS y al Admin. En PAUTE hay **2 usuarios inactivos** (`fcalle`, `aaraujo`) que **hoy sí pueden entrar** — avisar antes del deploy |
+| **Rate limiting de login** por IP (`limit_req_zone`, 15 rpm + burst 5) | nginx | **Medio, y en PAUTE es manual**: su vhost **no** lo gestiona `estacion.sh` (`NGINX_MANAGED=false`). Ver **Paso 6c**. El Admin de PAUTE está **publicado en internet** |
 
 **Sin cambios**: `admin/src/**`.
 
@@ -172,6 +190,62 @@ SELECT key, left(value, 10) FROM system_config WHERE key LIKE 'datago%' ORDER BY
 
 > `ON CONFLICT (key)` hace que sea seguro repetirlo: actualiza el valor y no duplica filas.
 
+## Paso 4b — verificar los datos que **bloquean la facturación** (antes del deploy)
+
+Estos dos chequeos no son del código: son datos que, si están mal, **el sistema no falla al
+guardar pero el SRI rechaza las facturas** o la venta a crédito se bloquea. El 2026-12-07 en
+Naranjal costaron **35 facturas rechazadas** (~$245) y varios despachos que hubo que corregir a
+mano. Ambas queries deberían pasar **antes** de considerar la ventana cerrada.
+
+```bash
+sudo -u postgres psql -d powerfin_gas -P pager=off
+```
+
+```sql
+-- 4b.1 Todos los productos deben tener IVA 15 % (tax_type_id = 1).
+--      Si alguno está en 2 (IVA 0 %) el payload sale incoherente
+--      (rate_code "0" con rate 15) y el SRI rechaza TODAS las facturas.
+SELECT p.product_id, p.code, p.tax_type_id, t.code AS impuesto, t.rate
+FROM products p LEFT JOIN tax_types t USING (tax_type_id)
+ORDER BY p.product_id;
+-- Esperado: tax_type_id = 1 (IVA_15, 0.1500) en todos los combustibles.
+
+-- 4b.2 Todo contrato activo debe tener sus productos asignados.
+--      Sin estas filas, validate_credit_dispatch lanza
+--      "El producto no está asignado al contrato de crédito" y la venta
+--      a crédito NO se puede autorizar.
+SELECT c.contract_id, c.contract_code, c.contract_type, count(ccp.contract_product_id) AS productos
+FROM credit_contracts c
+LEFT JOIN credit_contract_products ccp USING (contract_id)
+WHERE c.is_active
+GROUP BY 1,2,3 ORDER BY 1;
+-- Esperado: 3 productos por contrato activo.
+```
+
+Si 4b.1 sale con IVA 0 %, **corregirlo con las ventas del día cerradas** y recalcular los
+detalles del día:
+
+```sql
+UPDATE products SET tax_type_id = 1 WHERE tax_type_id <> 1;
+
+UPDATE dispatch_details d
+SET tax_rate   = 0.15,
+    subtotal   = round((d.quantity * d.unit_price) / 1.15, 2),
+    tax_amount = round(d.quantity * d.unit_price, 2)
+                 - round((d.quantity * d.unit_price) / 1.15, 2)
+WHERE d.quantity > 0 AND (d.tax_rate IS NULL OR d.tax_rate = 0);
+
+UPDATE dispatches dd SET subtotal = x.sub, tax_amount = x.tax
+FROM (SELECT dispatch_id, sum(subtotal) AS sub, sum(tax_amount) AS tax
+      FROM dispatch_details GROUP BY dispatch_id) x
+WHERE dd.dispatch_id = x.dispatch_id AND dd.status IN ('COLLECTED','COMPLETED');
+```
+
+Después, reemitir las rechazadas: `sri_status='PENDING'`, `key49_invoice_id=NULL`,
+`key49_access_key=NULL`, `access_key=NULL` sobre las `REJECTED` de ventas `COLLECTED`, y el loop de
+retry las reenvía (Key49 **recicla** el documento rechazado con el mismo secuencial: no se pierden
+números). Detalle completo en `docs/FORMAS_DE_PAGO.md` y en `NEXT_SESSION.md`.
+
 ## Paso 5 — respaldo de la base
 
 ```bash
@@ -232,6 +306,38 @@ sin `credit_contract_type`. Detalle del modelo en **`docs/FORMAS_DE_PAGO.md`**.
 > antes, el POS viejo (v0.40.10) volvería a mostrar el botón manual y a grabar el crédito como
 > tarjeta, que es justo lo que se está corrigiendo.
 
+## Paso 6c — rate limiting del login (**manual en PAUTE**)
+
+`scripts/estacion.sh paute nginx` **no** aplica esto: la ficha de PAUTE tiene
+`NGINX_MANAGED=false` y su vhost no se genera desde el script. Hay que hacerlo a mano. Sin esto,
+`/api/admin/auth/login` acepta intentos **sin límite** desde internet (el Admin está publicado en
+`neoguayas-paute.apx5.com`), y un PIN de 4 dígitos se puede recorrer por fuerza bruta.
+
+```bash
+# 1) La zona vive en el contexto `http` (conf.d), no dentro del vhost.
+sudo tee /etc/nginx/conf.d/powerfin-auth-ratelimit.conf >/dev/null <<'CONF'
+# 15 intentos por minuto por IP, con ráfaga de 5. Ajustar si hay mucha gente
+# detrás del mismo NAT.
+limit_req_zone $binary_remote_addr zone=powerfin_auth:10m rate=15r/m;
+limit_req_status 429;
+CONF
+
+# 2) En CADA server block que exponga el login (443 del POS y el puerto del Admin,
+#    que en PAUTE es el mismo 443 porque el Admin se publica en la raíz del dominio):
+#      location = /api/admin/auth/login { limit_req zone=powerfin_auth burst=5 nodelay; ... }
+#      location = /api/pos/auth/login   { limit_req zone=powerfin_auth burst=5 nodelay; ... }
+#    El `location =` (match exacto) tiene prioridad sobre `location /api/`.
+
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+> **Mejor aún**: restringir el Admin a la LAN + Tailscale como en Naranjal
+> (`allow 192.168.0.0/24; deny all;`) y sacarlo del túnel público. Con 4 cuentas `ADMIN`
+> (role 1) expuestas, la contraseña es la única defensa.
+
+Resultado esperado: el intento 16 en un minuto devuelve **429**; el login legítimo sigue entrando
+(el POS abre turno una vez por cajero).
+
 ## Paso 7 — verificar (todo debe pasar antes de cerrar la ventana)
 
 ```bash
@@ -255,7 +361,24 @@ curl -s -m 5 http://127.0.0.1:8090/health | head -c 120
 
 # 7.5 formas de pago
 sudo -u postgres psql -d powerfin_gas -c "SELECT code, is_active, is_counter_payment, credit_contract_type FROM payment_methods ORDER BY payment_method_id;"
+
+# 7.6 el fix de reconexión del bridge quedó (v0.46.2)
+#     El síntoma viejo era: /health DEGRADED, el Synergy responde al TCP y en el log
+#     NO hay intentos nuevos de conexión. Con el fix, el backoff satura en 60 s y
+#     nunca genera un delay negativo.
+sudo journalctl -u fusion-bridge --since "-10 min" | grep -c "Cannot schedule a timer"   # 0
+curl -s -m 5 http://127.0.0.1:8090/health    # status UP + fusionConnected true
+
+# 7.7 el rate limiting quedó activo (Paso 6c)
+for i in $(seq 1 20); do curl -s -o /dev/null -w "%{http_code} " -X POST \
+  https://neoguayas-paute.apx5.com/api/admin/auth/login \
+  -H 'Content-Type: application/json' -d '{"username":"__x__","password":"x"}'; done; echo
+# Esperado: varios 401 y al final 429. Si todos son 401, el limite NO esta aplicado.
 ```
+
+**7.8 usuarios desactivados**: con el fix de `is_active`, `fcalle` y `aaraujo` **ya no pueden
+entrar**. Si alguno debe volver a operar, reactivarlo en Admin → Usuarios (no alcanza con
+revertir el deploy: el fix es de código).
 
 Pruebas funcionales, en este orden:
 
@@ -302,7 +425,7 @@ git checkout main
 UPDATE payment_methods SET is_active = false WHERE code IN ('CREDITPU', 'CREDITPR');
 ```
 
-- Si después se vuelve a subir a `v0.46.0`: `alembic upgrade head` no hace nada (idempotente) y
+- Si después se vuelve a subir a `v0.46.3`: `alembic upgrade head` no hace nada (idempotente) y
   hay que repetir el `UPDATE` de activación del Paso 6b.
 
 ## Pendientes de PAUTE que **no** bloquean esta actualización
@@ -310,7 +433,7 @@ UPDATE payment_methods SET is_active = false WHERE code IN ('CREDITPU', 'CREDITP
 | Tema | Por qué importa | Qué hacer |
 |---|---|---|
 | **CORS del bridge** | Hoy funciona porque el POS se abre en `http://192.168.1.10:5173`, origen que está en la lista hardcodeada. El día que se sirva por **HTTPS/dominio** aparece el mismo *“Authorization failed”* que tuvo Naranjal. | Agregar `Environment="QUARKUS_HTTP_CORS_ORIGINS=..."` al unit de `fusion-bridge` (ver `INSTALL.md` §7.4) y reiniciar el bridge. |
-| **Ficha incompleta** | `docs/estaciones/neoguayas-paute/ESTACION.env` tiene `NGINX_MANAGED=false`, `SUPPORT_IPS` vacío y `SYS_CONFIG` vacío. | Relevar el vhost real y las IPs de soporte, completar la ficha y correr `./scripts/estacion.sh paute check`. Recién entonces `estacion.sh paute nginx` / `db` son seguros. |
+| **Ficha incompleta** | `docs/estaciones/neoguayas-paute/ESTACION.env` tiene `NGINX_MANAGED=false`, `SUPPORT_IPS` vacío y `SYS_CONFIG` vacío. Mientras siga así, **el rate limiting del login hay que aplicarlo a mano** (Paso 6c). | Relevar el vhost real y las IPs de soporte, completar la ficha y correr `./scripts/estacion.sh paute check`. Recién entonces `estacion.sh paute nginx` / `db` son seguros. |
 | **`pgcrypto`** | Ya instalado (`1.3`). | Nada. |
 
 ---

@@ -1,5 +1,134 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 📌 Resumen de la sesión 2026-12-07 (primera operación real en Naranjal)
+
+**Naranjal arrancó a vender. Tres incidentes en el día, todos resueltos.** Sin commit ni tag todavía:
+la versión sigue en **`v0.46.2`** y hay **4 archivos modificados sin desplegar** (ver *Deploy pendiente*).
+
+### 1. Facturación caída: 35/35 facturas `REJECTED` en Key49 (resuelto, solo datos)
+
+**Causa raíz**: `products.tax_type_id = 2` (**IVA 0 %**) en Naranjal (PAUTE tiene `1` = IVA 15 %). Con
+`tax_rate = 0` el payload a Key49 mandaba **`rate_code: "0"` (0 %) con `rate: 15`** — porque
+`tax_rate_pct = 15.0 if not det.tax_rate else …` (0 es falsy) mientras `_sri_rate_code(0.0)` devuelve
+`"0"`. Payload incoherente ⇒ el SRI rechaza. Además la factura salía **15 % arriba de lo cobrado**
+(`unit_price` iba con el precio con IVA incluido y Key49 sumaba 15 % encima).
+
+**Fix aplicado** (solo SQL, sin deploy): `UPDATE products SET tax_type_id = 1` + recálculo de
+`dispatch_details` (`subtotal = total/1.15`, `tax_amount = total - subtotal`, `tax_rate = 0.15`) y de
+las cabeceras. Las 35 rechazadas se reemitieron con el loop de retry → **0 rechazadas**
+(`NOTIFIED 28 + AUTHORIZED 11 + RECEIVED 4`, $245,09).
+
+**Aprendido clave**: Key49 **recicla** el documento `REJECTED` al re-POSTear el mismo
+establecimiento/punto/secuencial (devuelve 202 y lo re-firma con el contenido nuevo) ⇒ **no se
+consumió ningún secuencial nuevo**. Hay que poner `access_key = NULL` para forzar la regeneración.
+
+**Pendiente menor**: en algunos montos la factura queda **$0,01 por debajo** de lo cobrado
+(2,80 → 2,79: neto 2,43 + IVA 0,36). No existe neto de 2 decimales cuyo 15 % redondeado sume 2,80.
+Anotado para el contador.
+
+### 2. Despacho "desaparecido" de la pantalla de cobro (resuelto, es diseño del POS)
+
+Despacho 3B de **$35,53** (`OV-20261207170301-534`): lo autorizó **asolorzano** (turno 13) y lo cobró
+**dramos** (turno 12) desde su propio celular, por error. Asolorzano recibió **409 "Orden ya cobrada"**
+y la tarjeta desapareció de su pantalla.
+
+**Por qué pasa** (documentado en el código):
+- `GET /api/pos/dispatches/active` devuelve **todos** los despachos pendientes de **todos los turnos
+  abiertos** (*"every dispatcher sees all pending orders regardless of who created them"*) ⇒ la tarjeta
+  de cobro **aparece en todos los celulares**.
+- `POST /collect` hace `dispatch.shift_id = collected_by_shift_id` ⇒ el despacho **se muda al turno que
+  cobra** y desaparece de los demás sin aviso.
+
+Se reasignó el despacho al turno de asolorzano (`UPDATE dispatches SET shift_id = 13`) y se convirtió a
+crédito del contrato SUBZONA GUAYAS (ver más abajo).
+
+> ⚠️ **Segundo caso pendiente de confirmar con el personal**: `OV-20261207172410-786` ($10,00 EFECTIVO,
+pistola 7, autorizado por asolorzano a las 17:24) se cobró a las 17:25:35 en el turno de **dramos**,
+**sin 409** (nadie del otro lado intentó cobrarlo). Hay que preguntar **quién recibió esos $10**; si fue
+asolorzano, moverlo al turno 13 igual que el anterior (el `UPDATE` mueve también el efectivo esperado).
+
+**Idea aprobada para evaluar (NO implementada — el usuario va a conversar con los despachadores primero)**
+
+Un **modal de confirmación** cuando el despacho pertenece a otro turno, más un **badge en la tarjeta**.
+El badge es la barrera principal; el modal, la segunda (un diálogo frecuente se cierra en piloto
+automático). Diseño propuesto:
+
+1. **Tarjeta de cobro** (`DispenserCard.svelte`): mostrar **de quién es** el despacho —
+   `$35.53 · Placa ABC123 · 👤 Turno 13 · Andrés S.`
+2. **Modal al pulsar "Cobrar"** (`SaleWizard.svelte`, antes de `handleCollect`), **solo si
+   `order.shift_id !== $shift.shift_id`**:
+   *"Este despacho lo autorizó Andrés Solorzano en el turno 13. Monto $35.53 · Placa ABC123 ·
+   Cliente X. Si lo cobras, pasa a **tu** turno (12) y la plata se registra en **tu** caja."*
+   Botones: **[Cancelar]** · **[Sí, cobrar el despacho de Andrés]** (no un genérico "Aceptar").
+3. **Comparar por `shift_id`, no por usuario** (un cajero puede cerrar y abrir otro turno).
+4. **No bloquear duro**: si el otro turno ya cerró o el cajero se fue, alguien tiene que poder cobrar.
+5. **Es solo frontend**: `GET /active` **ya devuelve** `shift_id`, `cashier_name` y
+   `authorized_by_user_id`; hoy `pendingOrders.reconcile` los descarta
+   (`pos/src/lib/stores/pendingOrders.ts:206-230`). Habría que agregar `ownerShiftId` / `ownerCashierName`
+   al store y usarlos en la tarjeta + el wizard. Testeable con un helper `isForeignOrder(order, myShiftId)`.
+
+**Gap de auditoría asociado**: **quién cobró no se guarda**. `collected_by_name` existe solo en el
+schema de respuesta (`dispatches.py:936`, tomado del JWT); `dispatch_payments` no tiene `created_by` y
+`dispatches` solo `authorized_by_user_id`. Propuesta: columna **`collected_by_user_id`** en `dispatches`
+(o `dispatch_payments`) + migración. Sin eso, "¿quién cobró?" solo se responde revisando `journalctl`.
+
+### 3. Contratos de crédito: 7 contratos operativos (solo datos)
+
+| # | Contrato | Tipo | Vehículos |
+|---|---|---|--:|
+| 1 | UDAF | NO_INDEFINIDO | 34 |
+| 2 | SUBZONA GUAYAS | NO_INDEFINIDO | 622 |
+| 3 | SUBZONA AZUAY | NO_INDEFINIDO | 15 |
+| 4 | CENTRO DE SALUD | NO_INDEFINIDO | 2 |
+| 5 | GAD JESUS MARIA | NO_INDEFINIDO | 1 |
+| 6 | INDUSTRIAL CAÑAS | **INDEFINIDO** | 10 |
+| 7 | GAD MOLLTURO | NO_INDEFINIDO | 3 |
+
+- **Ningún contrato tenía cupos por producto** ⇒ toda venta a crédito se bloqueaba con *"El producto no
+  está asignado al contrato de crédito"* (`validate_credit_dispatch`). Se cargaron **9999.99 por producto**
+  en los 7 (el tope real lo pone el cupo total del contrato).
+- Placas cargadas por lote desde los archivos del usuario (**619 vehículos creados** solo para SUBZONA
+  GUAYAS). `credit_contract_vehicles` con `date_from = hoy` y sin `date_to` ⇒ vigentes desde el mismo día.
+- **INDUSTRIAL CAÑAS pasó a `INDEFINIDO`** (ente privado): sus despachos nacen `PENDING_PAYMENT`, **sí**
+  consumen secuencial y **sí** generan factura individual al cobrar (método **CREDITPR**).
+- `TEI1377` se reasignó de INDUSTRIAL PESQUERA SANTA PRISCILA a SUBZONA GUAYAS (tenía 0 despachos).
+- Auditoría posterior: **0 vehículos con dueño distinto al titular del contrato**, 0 placas duplicadas o
+  con variantes, 0 placas en dos contratos.
+
+### Deploy pendiente (acordado con el usuario: **de noche**, sin ventas en curso)
+
+Hay **4 archivos modificados, sin commit ni tag**. Ninguno se desplegó todavía:
+
+| Archivo | Fix |
+|---|---|
+| `pos_backend/app/api/dispatches.py` | `from sqlalchemy import select, text` — `complete_dispatch_by_pump` daba **`NameError: name 'text' is not defined`** (500) y dejaba muerto el fallback "celular apagado / PAY_IN sin orderId" |
+| `pos_backend/app/services/key49_service.py` | Elimina el fallback silencioso `rate=15.0` y el `RATE_CODE_BY_PERCENT.get(pct, "2")` que caía a 12 % en silencio. Ahora un `tax_rate` ausente o sin código **falla explícito** (payload `None` / `errors`) en vez de inventar la tarifa. Agrega 14 % → código `"3"` |
+| `pos_backend/app/services/auth_service.py` | `authenticate_user` ahora exige **`is_active`**: un usuario desactivado ya no puede entrar al POS ni al Admin |
+| `scripts/estacion.sh` | **Rate limiting de login** por IP (`limit_req_zone` en `/etc/nginx/conf.d/powerfin-auth-ratelimit.conf`, default 15 rpm + burst 5) para `/api/pos/auth/login` y `/api/admin/auth/login`, en los dos vhosts |
+
+Tests locales: `test_api_auth`, `test_auth_service`, `test_api_admin_auth`, `test_key49_*` → **40 passed**;
+`test_api_dispatch` → **22 passed**. Falta correr la suite completa antes de desplegar.
+
+**Orden sugerido de la ventana**: `./scripts/estacion.sh naranjal deploy backend` → `estacion.sh naranjal nginx`
+(después de cerrar turnos) → `/health` + un despacho de prueba + verificar el retry SRI.
+
+### Otros pendientes detectados hoy
+
+- [ ] **PAUTE: el Admin está publicado en internet** (`https://neoguayas-paute.apx5.com/` sirve el panel y
+      `/api/admin/auth/login` responde sin restricción). El rate limiting del `estacion.sh` **no** lo cubre
+      porque PAUTE tiene su propio vhost y no hay SSH desde desarrollo. Restringir a LAN/Tailscale como
+      Naranjal, o aplicar el `limit_req` a mano.
+- [ ] `datago_enabled = false` en Naranjal (la API key ya es real) → el POS obliga a registrar el cliente
+      a mano.
+- [ ] `product_cost_history` vacío en Naranjal → el dashboard de utilidad sale sin margen (falta el CSV
+      de costos del ERP, como los 59 registros de PAUTE).
+- [ ] Usuarios de prueba activos en Naranjal: `desp1`, `desp2` y `dramos` (id 16, duplicado de `dramos1`).
+- [ ] `authorization_number` de los puntos de emisión sigue en el placeholder `1234567890` (no lo usa
+      ningún servicio: en electrónica el número de autorización **es** la clave de acceso).
+- [ ] Despachos cancelados **consumen secuencial** (huecos legítimos en la numeración).
+
+---
+
 ## 📌 Resumen de la sesión 2026-12-06 (v0.45.6 → v0.46.1)
 
 **Formas de pago con semántica propia + limpieza de la BD de Naranjal para arrancar operación real.**

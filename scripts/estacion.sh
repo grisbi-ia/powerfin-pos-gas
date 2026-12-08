@@ -236,6 +236,25 @@ server {
     allow $LAN;
     deny all;
 
+    # Login: límite por IP contra fuerza bruta de PIN/contraseña.
+    # La zona se define en /etc/nginx/conf.d/powerfin-auth-ratelimit.conf
+    # (limit_req_zone solo es válido en el contexto http).
+    location = /api/pos/auth/login {
+        limit_req zone=powerfin_auth burst=5 nodelay;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+
+    location = /api/admin/auth/login {
+        limit_req zone=powerfin_auth burst=5 nodelay;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+
     # POS (vite dev: HMR + SSE)
     location / {
         proxy_pass http://127.0.0.1:5173;
@@ -281,6 +300,15 @@ server {
     allow $LAN;
     deny all;
 
+    # El Admin pide su login por /api/* (proxy de Vite hacia :8080).
+    location = /api/admin/auth/login {
+        limit_req zone=powerfin_auth burst=5 nodelay;
+        proxy_pass http://127.0.0.1:5174;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:5174;
         proxy_http_version 1.1;
@@ -294,6 +322,21 @@ EOF
 
     [[ "${NGINX_HTTP_REDIRECT:-false}" == "true" ]] \
         && echo "include /etc/nginx/snippets/powerfin-pos-http-redirect.conf;"
+}
+
+# Zona de rate limiting para los logins (POS y Admin).
+# `limit_req_zone` solo es válido en el contexto `http`, por eso vive en
+# /etc/nginx/conf.d/ y no dentro del vhost. Ajustable por ficha con
+# LOGIN_RATE_RPM (default 15 rpm por IP, con burst 5).
+render_auth_ratelimit() {
+    local rpm="${LOGIN_RATE_RPM:-15}"
+    cat <<EOF
+# GENERADO por scripts/estacion.sh desde $FICHA — NO editar a mano.
+# Limita los intentos de login por IP: sin esto un PIN de 4 dígitos se puede
+# recorrer por fuerza bruta desde internet (PAUTE tiene el Admin publicado).
+limit_req_zone \$binary_remote_addr zone=powerfin_auth:10m rate=${rpm}r/m;
+limit_req_status 429;
+EOF
 }
 
 render_http_redirect() {
@@ -374,6 +417,8 @@ action_nginx() {
     if [[ "${NGINX_HTTP_REDIRECT:-false}" == "true" ]]; then
         render_http_redirect | apply_file /etc/nginx/snippets/powerfin-pos-http-redirect.conf "snippet http→https"
     fi
+    # La zona debe existir ANTES del vhost que la referencia, o `nginx -t` falla.
+    render_auth_ratelimit | apply_file /etc/nginx/conf.d/powerfin-auth-ratelimit.conf "rate limit de login"
     render_nginx | apply_file /etc/nginx/sites-available/powerfin-pos "vhost powerfin-pos"
 
     [[ $DRY_RUN -eq 1 ]] && return 0
@@ -385,7 +430,7 @@ action_nginx() {
         ok "nginx recargado"
     else
         warn "nginx -t FALLÓ → restaurando respaldos"
-        ssh "$SSH_TARGET" 'for f in /etc/nginx/sites-available/powerfin-pos /etc/nginx/snippets/powerfin-pos-http-redirect.conf; do b=$(ls -1t $f.bak.* 2>/dev/null | head -1); [ -n "$b" ] && sudo cp -a "$b" "$f"; done; sudo nginx -t && sudo systemctl reload nginx'
+        ssh "$SSH_TARGET" 'for f in /etc/nginx/sites-available/powerfin-pos /etc/nginx/snippets/powerfin-pos-http-redirect.conf /etc/nginx/conf.d/powerfin-auth-ratelimit.conf; do b=$(ls -1t $f.bak.* 2>/dev/null | head -1); [ -n "$b" ] && sudo cp -a "$b" "$f"; done; sudo nginx -t && sudo systemctl reload nginx'
         die "config generada inválida; se restauró la anterior (revisar el diff de arriba)"
     fi
 }

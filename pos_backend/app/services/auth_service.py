@@ -45,13 +45,18 @@ def decode_access_token(token: str) -> dict:
 
 
 async def authenticate_user(db: AsyncSession, username: str, pin: str) -> User | None:
-    """Validate credentials and return the user, or None."""
+    """Validate credentials and return the user, or None.
+
+    `is_active` is enforced here: a deactivated user must not be able to open
+    the POS or the admin panel. Until 2026-12-07 this function only compared
+    username + PIN, so soft-deleted users kept full access.
+    """
     result = await db.execute(
         select(User)
         .where(User.username == username.lower())
         .options(selectinload(User.role))
     )
     user = result.scalar_one_or_none()
-    if user and verify_pin(pin, user.pin_hash):
+    if user and user.is_active and verify_pin(pin, user.pin_hash):
         return user
     return None
