@@ -92,6 +92,8 @@ reconecta solo en ~10 s).
 | **Fallback silencioso de tarifa en Key49**: `rate = 15.0 if not det.tax_rate` + `RATE_CODE_BY_PERCENT.get(pct, "2")` | backend | **Bajo en PAUTE** (tiene `tax_type_id = 1` en los 3 productos), **crítico si un producto quedara en IVA 0 %**: mandaba `rate_code 0` con `rate 15` y **el SRI rechazaba todas las facturas** (fue el incidente del 2026-12-07 en Naranjal). Ahora falla explícito en vez de inventar la tarifa |
 | **`is_active` en el login** (`authenticate_user`) | backend | **Cambio de comportamiento**: un usuario desactivado **deja de poder entrar** al POS y al Admin. En PAUTE hay **2 usuarios inactivos** (`fcalle`, `aaraujo`) que **hoy sí pueden entrar** — avisar antes del deploy |
 | **Rate limiting de login** por IP (`limit_req_zone`, 15 rpm + burst 5) | nginx | **Medio, y en PAUTE es manual**: su vhost **no** lo gestiona `estacion.sh` (`NGINX_MANAGED=false`). Ver **Paso 6c**. El Admin de PAUTE está **publicado en internet** |
+| **v0.46.4 — el Admin se identifica por estación**: título de la pestaña y badge de color a partir de `company_info.city` | frontend (Admin) | **Bajo, y es el deploy que hay que hacer**: el Admin de PAUTE mostrará `Powerfin GAS · PAUTE — Admin` con badge azul. Requiere `company_info.city = 'PAUTE'` (hoy está bien). No toca el ticket ni la factura |
+| **v0.46.5 — nombre de la estación en la apertura de turno**: `UserResponse.location_name` ya no es el literal `"NEOGAS"`; el login manda `commercial_name · city` | backend + frontend (POS) | **Bajo y visible**: en PAUTE la pantalla de apertura de turno pasa a decir `NEOGUAYAS · PAUTE` en vez de `NEOGAS`. Requiere `company_info.city` bien cargado. Si no hay fila de empresa, el POS muestra `—` (no inventa un nombre) |
 
 **Sin cambios**: `admin/src/**`.
 
@@ -402,6 +404,11 @@ Pruebas funcionales, en este orden:
 9. Recargar la **PWA** en los terminales de despacho (el frontend cambió). Si el POS se sirve desde
    otra máquina distinta del servidor, actualizarla también: `deploy frontend` solo toca el host
    donde corre `powerfin-gas`.
+10. **Apertura de turno (v0.46.5)**: entrar al POS con un usuario y abrir turno → la fila
+    **Estación** debe decir **`NEOGUAYAS · PAUTE`**. Si sigue diciendo `NEOGAS`, el backend viejo
+    sigue en memoria (`systemctl restart pos-backend`) o la app no recargó.
+11. **Admin (v0.46.4)**: abrir el panel → la pestaña debe decir **`Powerfin GAS · PAUTE — Admin`** y
+    el logo debe llevar el badge **azul cielo** con `PAUTE`. Recargar forzado (`Ctrl+Shift+R`).
 
 ## Paso 8 — rollback
 

@@ -39,7 +39,10 @@ class UserResponse(BaseModel):
     name: str
     role: str
     location_id: int = 1
-    location_name: str = "NEOGAS"
+    # Station label (`COMMERCIAL_NAME · CITY`), filled by the login endpoint from
+    # `company_info`. It used to default to the literal "NEOGAS", which is why
+    # every station showed the same name on the shift-open screen.
+    location_name: str = ""
 
     model_config = {"from_attributes": True}
 

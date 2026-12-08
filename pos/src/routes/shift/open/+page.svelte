@@ -116,7 +116,7 @@
 					<hr class="border-gray-100" />
 					<div class="flex justify-between items-center py-1">
 						<span class="text-sm text-gray-500">Estación</span>
-						<span class="text-sm font-semibold text-gray-800">{$currentUser?.location_name ?? '—'}</span>
+						<span class="text-sm font-semibold text-gray-800">{$currentUser?.location_name || '—'}</span>
 					</div>
 					<hr class="border-gray-100" />
 					<div class="flex justify-between items-center py-1">

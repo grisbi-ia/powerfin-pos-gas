@@ -137,6 +137,23 @@ La factura electrónica no lo usa (el nombre va por el tenant de Key49).
 Desplegado solo el **Admin** (`npm run check` 0 errores · `npm run build` OK). Sin cambios en POS,
 backend ni bridge. Para verlo hay que **recargar el panel** (corre como `npm run dev`).
 
+### v0.46.5 — el nombre de la estación en la apertura de turno (2026-12-07)
+
+La fila **Estación** de la pantalla de apertura de turno mostraba **`NEOGAS`** en todas las
+estaciones. No era configurable: era el **default del schema**
+(`UserResponse.location_name: str = "NEOGAS"`) y el login **nunca lo enviaba**, así que el literal
+ganaba siempre — aunque `company_info.commercial_name` ya decía `NEOGUAYAS`.
+
+Fix: `POST /api/pos/auth/login` ahora lee `company_info` y manda
+**`commercial_name · city`** (helper `_location_name` en `app/api/auth.py`):
+
+- Naranjal → **`NEOGUAYAS · NARANJAL`**
+- PAUTE → **`NEOGUAYAS · PAUTE`**
+
+Si no hay fila de empresa devuelve cadena vacía y el POS muestra `—` (antes inventaba `NEOGAS`).
+El default del schema pasó a `""` y el POS cambió `?? '—'` por `|| '—'` (una cadena vacía no la
+atrapaba el nullish coalescing). Tests: 2 nuevos en `test_api_auth.py`.
+
 ### Otros pendientes detectados hoy
 
 - [ ] **PAUTE: el Admin está publicado en internet** (`https://neoguayas-paute.apx5.com/` sirve el panel y

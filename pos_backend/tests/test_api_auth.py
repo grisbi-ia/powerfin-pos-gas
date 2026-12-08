@@ -45,3 +45,25 @@ class TestAuthRequired:
     async def test_valid_token_accesses_resource(self, client, auth_headers):
         r = await client.get("/api/pos/config", headers=auth_headers)
         assert r.status_code == 200
+
+
+class TestLoginLocationName:
+    """The shift-open screen shows `user.location_name`.
+
+    It used to be the schema default "NEOGAS", identical in every station
+    because the login never filled it. It must now come from company_info
+    (commercial_name + city).
+    """
+
+    async def test_location_name_comes_from_company(self, client):
+        r = await client.post("/api/pos/auth/login", json={
+            "username": "carlos", "pin": "1234"
+        })
+        assert r.status_code == 200
+        assert r.json()["user"]["location_name"].startswith("TEST")
+
+    async def test_location_name_is_not_the_old_hardcoded_default(self, client):
+        r = await client.post("/api/pos/auth/login", json={
+            "username": "carlos", "pin": "1234"
+        })
+        assert r.json()["user"]["location_name"] != "NEOGAS"
