@@ -487,6 +487,16 @@ Ready for production integration with POS frontend.
   `external_lookup_skipped`, que no es una caída del proveedor. `key49_service` **no tiene
   default**: un tipo desconocido lanza `UnsupportedIdTypeError` y no se factura — jamás
   mandar un documento extranjero como `05`.
+- **Clave de acceso SRI — tres reglas que no se tocan** (`app/services/access_key_service.py`):
+  1. **Dígito verificador**: módulo 11 sobre los primeros 48 dígitos, `11 → 0` y **`10 → 1`**
+     (devolver `0` cuando toca `1` invalida ~9 % de las claves — pasó hasta v0.46.5).
+  2. **Código numérico determinista**: `SHA-256("powerfin-pos/sri/codigo-numerico/v1|estab|punto|secuencial")`.
+     **Nunca `random`**: un reintento o una reimpresión deben reproducir la clave ya impresa. El
+     namespace es fijo; cambiarlo cambia la identidad de todos los comprobantes futuros.
+  3. **`issue_date` se lee de la clave** (`access_key_issue_date`), no de “hoy”: la fecha viaja dentro
+     de la clave y Key49 valida que coincidan (`DATE_MISMATCH`).
+  `access_key_mismatches()` replica localmente esas validaciones (DV, fecha, serie, secuencial, RUC,
+  ambiente, tipo de emisión) y se registra en el log antes de cada envío.
 - **Cuadre de caja — un solo lugar para la fórmula**: `_compute_shift_summary` devuelve
   `total_cash` (efectivo esperado) y de ahí salen el ticket, la reimpresión y
   `surplus`/`shortage`. **Nunca recalcular el total en el POS.** `INCOME` y `TRANSFER_IN` son

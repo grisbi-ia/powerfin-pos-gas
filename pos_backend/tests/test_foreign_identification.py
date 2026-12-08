@@ -215,7 +215,7 @@ async def _insert_dispatch(db, id_type: str, id_number: str) -> Dispatch:
         dispatch_type_id=1,
         person_id=person.person_id,
         sequential_number="001-001-000000077",
-        access_key="1234567890123456789012345678901234567890123456789",
+        access_key="0712202601099323083900120022020000000321332722619",  # valid módulo 11 key
         subtotal=Decimal("50.00"),
         tax_amount=Decimal("7.50"),
         total=Decimal("57.50"),

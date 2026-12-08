@@ -25,6 +25,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import ECUADOR_TZ
 from app.models.dispatch import Dispatch
+from app.services.access_key_service import (
+    DOC_TYPE_CODES,
+    access_key_issue_date,
+    access_key_mismatches,
+    is_valid_access_key,
+)
 
 logger = logging.getLogger("pos.key49")
 
@@ -161,12 +167,32 @@ def _ecuador_today() -> str:
     return datetime.now(ECUADOR_TZ).strftime("%Y-%m-%d")
 
 
+def _issue_date_from_key(access_key: str | None) -> str:
+    """Invoice date to send to Key49: the one embedded in the access key.
+
+    Key49 rejects a request whose ``issue_date`` disagrees with the access key
+    (``DATE_MISMATCH``). The key is the single source of truth because it is
+    what the customer already has printed: a re-send of a document created
+    yesterday must travel with yesterday's date, not with "today".
+    """
+    issue_date = access_key_issue_date(access_key)
+    if issue_date is None:
+        logger.warning(
+            "Access key missing or unparseable (%r) — falling back to today's "
+            "issue_date; Key49 will not be able to honour the key",
+            access_key,
+        )
+        return _ecuador_today()
+    return issue_date.strftime("%Y-%m-%d")
+
+
 # ── Build invoice payload ──────────────────────────────────
 
 async def _build_invoice_payload(
     db: AsyncSession, dispatch: Dispatch
 ) -> dict | None:
     """Build Key49 invoice JSON from dispatch + related data."""
+    from app.models.company import CompanyInfo
     from app.models.dispatch import DispatchDetail, DispatchPayment
     from app.models.payment import PaymentMethod
     from app.models.person import Person
@@ -298,7 +324,7 @@ async def _build_invoice_payload(
         "establishment": ep.establishment,
         "issue_point": ep.emission_point,
         "sequence_number": seq_number,
-        "issue_date": _ecuador_today(),
+        "issue_date": _issue_date_from_key(dispatch.access_key),
         "recipient": {
             "id_type": sri_id_type,
             "id": person.id_number,
@@ -315,6 +341,29 @@ async def _build_invoice_payload(
             "RUC Proveedor": await _get_provider_ruc(db),
         },
     }
+
+    # Pre-flight: run locally the exact checks Key49 applies to a client-supplied
+    # key (DV, date, series, sequence, RUC, environment, emission type, document
+    # type). Logged, never blocking: the sale must go out, but this line is what
+    # explains a 400 SERIES/SEQUENCE/RUC/ENV mismatch without guesswork.
+    company = (await db.execute(select(CompanyInfo).limit(1))).scalar_one_or_none()
+    mismatches = access_key_mismatches(
+        dispatch.access_key,
+        issue_date=payload["issue_date"],
+        establishment=ep.establishment,
+        emission_point=ep.emission_point,
+        sequential=seq_number,
+        ruc=company.ruc if company else None,
+        environment=company.sri_environment if company else None,
+        doc_type_code=DOC_TYPE_CODES.get((ep.doc_type or "FACTURA").upper()),
+        emission_type=(company.emission_type or 1) if company else None,
+    )
+    if mismatches:
+        logger.warning(
+            "Dispatch %s (%s): access key does not match the invoice data — %s",
+            dispatch.dispatch_id, dispatch.order_id, "; ".join(mismatches),
+        )
+
     return payload
 
 
@@ -357,6 +406,27 @@ async def emitir_factura(
     if dispatch.sri_status and dispatch.sri_status not in ("PENDING",):
         return True
 
+    # A sale must never reach Key49 without a valid access key: once Key49 runs
+    # in CLIENT mode it refuses to generate one (400 MISSING_ACCESS_KEY /
+    # DV_INVALID) and the invoice would be lost. Recover explicitly and loudly.
+    if not is_valid_access_key(dispatch.access_key):
+        logger.warning(
+            "Dispatch %s (%s): access key missing or invalid (%s) — regenerating "
+            "before emission",
+            dispatch.dispatch_id, dispatch.order_id, dispatch.access_key,
+        )
+        if not await _refresh_access_key_for_today(db, dispatch):
+            # Do not abort here: the payload builder gives a more specific
+            # reason (unknown document type, missing data) and that message is
+            # the one the dispatcher can act on. The key itself is checked
+            # again right before sending.
+            logger.error(
+                "Dispatch %s (%s): could not regenerate the access key "
+                "(emission point %s, sequence %s) — invoice will not be sent",
+                dispatch.dispatch_id, dispatch.order_id,
+                dispatch.emission_point_id, dispatch.sequential_number,
+            )
+
     # Build payload
     try:
         payload = await _build_invoice_payload(db, dispatch)
@@ -375,6 +445,18 @@ async def emitir_factura(
         # Mark as FAILED — cannot build invoice (missing data)
         dispatch.sri_status = "FAILED"
         dispatch.sri_messages = json.dumps(["Datos insuficientes para factura electrónica"])
+        await db.commit()
+        return False
+
+    # Hard stop: a payload without a valid key cannot be honoured once Key49
+    # validates client keys (400 MISSING_ACCESS_KEY / DV_INVALID). Never send a
+    # key we know is broken.
+    if not is_valid_access_key(dispatch.access_key):
+        dispatch.sri_status = "FAILED"
+        dispatch.sri_messages = json.dumps([
+            "Clave de acceso ausente o inválida y no se pudo regenerar "
+            "(revisar punto de emisión y datos de empresa)."
+        ])
         await db.commit()
         return False
 
@@ -594,10 +676,15 @@ def access_key_is_for_today(access_key: str | None) -> bool:
 async def _refresh_access_key_for_today(db: AsyncSession, dispatch: Dispatch) -> bool:
     """Regenerate the access key with today's date.
 
-    Key49/SRI reject any invoice whose access key encodes a past date
-    (HTTP 400 INVALID_ISSUE_DATE), so a retry that crosses midnight MUST get
-    a fresh key. The sequential number is kept — the document was never
-    accepted, so no number is burned twice.
+    The key embeds its emission date, so a document whose key was generated on
+    a previous day cannot be sent as-is: Key49 rejects the mismatch with
+    ``DATE_MISMATCH`` (it used to be ``INVALID_ISSUE_DATE``). Only documents
+    that were never accepted get here, so no number is burned twice.
+
+    Note: once the access key has been printed on a ticket this rotation makes
+    the printed key stale — that is why it is only applied to invoices Key49
+    never registered, and why the emission date we send is always read back
+    from the key (``_issue_date_from_key``).
     """
     from app.models.company import CompanyInfo
     from app.models.tributary import EmissionPoint
@@ -880,7 +967,7 @@ async def emitir_factura_global(
         "establishment": ep.establishment,
         "issue_point": ep.emission_point,
         "sequence_number": seq_number,
-        "issue_date": _ecuador_today(),
+        "issue_date": _issue_date_from_key(access_key),
         "recipient": {
             "id_type": sri_id_type,
             "id": person.id_number,

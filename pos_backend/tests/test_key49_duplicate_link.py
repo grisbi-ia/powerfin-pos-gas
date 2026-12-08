@@ -69,7 +69,7 @@ async def test_duplicate_409_links_existing_document(db, monkeypatch):
         dispatch_type_id=1,
         person_id=1,
         sequential_number="001-001-000000042",
-        access_key="1" * 49,
+        access_key="0712202601099323083900120022020000000321332722619",  # valid módulo 11 key
         subtotal=Decimal("50.00"),
         tax_amount=Decimal("7.50"),
         total=Decimal("57.50"),

@@ -43,7 +43,7 @@ from app.services.cost_service import get_cost_at
 from app.services.credit_service import validate_credit_dispatch
 from app.services.id_validation import validate_identification
 from app.services.sequential_service import consume_sequential
-from app.services.access_key_service import generate_access_key
+from app.services.access_key_service import generate_access_key, is_valid_access_key
 
 logger = logging.getLogger(__name__)
 
@@ -466,6 +466,7 @@ async def create_dispatch(
 
     # Generate SRI access key (49 digits) for electronic invoicing
     if ep and sequential_number and credit_status != "PENDING_BULK_INVOICE":
+        company = None
         try:
             # Parse sequential number: "001-004-000000017" → 17
             parts = sequential_number.split("-")
@@ -488,9 +489,25 @@ async def create_dispatch(
                 )
                 dispatch.access_key = access_key
                 await db.flush()
+                if not is_valid_access_key(access_key):
+                    # Regression guard for a key that was already printed: warn
+                    # loudly instead of discovering it when Key49 rejects it.
+                    logger.critical(
+                        "Dispatch %s: generated access key fails the módulo 11 "
+                        "check (%s) — Key49 will reject it; review "
+                        "access_key_service._modulo_11",
+                        order_id, access_key,
+                    )
         except Exception:
-            # Non-critical: access key can be regenerated later if needed
-            pass
+            # Never silent: a sale without a key cannot be invoiced once Key49
+            # rejects missing keys. The retry loop regenerates it and this log
+            # is the trail that explains why it had to.
+            logger.exception(
+                "Dispatch %s: could not generate the SRI access key "
+                "(emission point %s, sequence %s, company %s)",
+                order_id, ep.emission_point_id, sequential_number,
+                company.ruc if company else None,
+            )
 
     # Create dispatch detail line with product info (quantity=0 until completed)
     if product_id:
@@ -1211,6 +1228,12 @@ async def bulk_invoice_contract(
         sequential=seq_int,
         emission_type=company.emission_type or 1,
     )
+    if not is_valid_access_key(access_key):
+        logger.critical(
+            "Bulk invoice for contract %s: access key fails the módulo 11 check "
+            "(%s) — Key49 will reject it",
+            body.contract_id, access_key,
+        )
 
     # 5. Send global invoice to Key49
     dispatch_ids = [d.dispatch_id for d in dispatches]
