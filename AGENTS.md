@@ -101,14 +101,34 @@ PATCH (0.0.X)  — bug fix or minor improvement
    Powerfin Admin: cd admin && npm run check (y npm run build si toca frontend admin)
 2. Update ROADMAP.md → mark completed tasks with [x], advance phase
 3. Update AGENTS.md → if changed conventions, new rules, or phase status
-4. Commit all changes
-5. Tag the version:
+4. **Update the living documentation affected by the change** → see the table below
+5. Commit all changes
+6. Tag the version:
    git tag -a v0.1.0 -m "Phase 1: FusionBridge TCP connection"
    git push origin main --tags
 ```
 
 **If any test fails → do NOT version, fix first.**
 Nunca se versiona código roto.
+
+### Documentación viva — qué se actualiza con cada cambio
+
+Un cambio de comportamiento **sin su documento actualizado no está terminado**. La doc describe la
+realidad; si el código cambia, se actualiza en el **mismo commit**, no después.
+
+| Si el cambio toca… | Actualizar |
+|---|---|
+| Cuadre, movimientos de caja, cierre de turno, ticket de cierre | `docs/CUADRE_CAJA.md` + `docs/MANUAL_OPERACIONES_CAJA.md` (§1, §2.4–§2.6, Anexo E) |
+| Formas de pago, `is_counter_payment`, `credit_contract_type`, crédito | `docs/FORMAS_DE_PAGO.md` + manual §2.3 |
+| Sesión, PIN, login/logout, `shifts` (abrir/cerrar), `users.token_version` | `docs/CONTROL_SESION_TURNOS.md` (+ manual §2.1, §2.6, §3.5, §7 **cuando el código esté en `main`**) |
+| Caja fuerte, depósitos al banco, reportes del admin | manual §3.2, §3.6, §4.7 + `docs/admin/` |
+| Roles, permisos, `require_permission` | manual §3.5 + `docs/API_CONTRACT.md` |
+| Conteo ciego (`cash_blind_mode`) | `NEXT_SESSION.md` (propuesta) + manual Anexo F + `docs/CONTROL_SESION_TURNOS.md` §10 |
+| Cierre de cualquier fase | `docs/ROADMAP.md` + `NEXT_SESSION.md` + `AGENTS.md` |
+
+> **Regla de coherencia:** el manual operativo **nunca** describe una capacidad que el sistema no tiene.
+> Si se documenta una mejora propuesta, va marcada como propuesta en `NEXT_SESSION.md` y en su spec,
+> **jamás** en el manual del personal.
 
 ## Repo layout — where to find things
 
@@ -133,6 +153,8 @@ powerfin_pos_gas/
 │   ├── DEPLOY.md / DEPLOY_QUICK.md  ← Deploy dual IP (Tailscale + LAN)
 │   ├── DB_ACCESS.md             ← Acceso BD producción (lectura agent_llm)
 │   ├── DISPATCH_AUDIT.md        ← Auditoría: 40 guardias del flujo de despacho
+│   ├── MANUAL_OPERACIONES_CAJA.md ← Manual operativo por rol (despachador/admin/contador) + anexos
+│   ├── CONTROL_SESION_TURNOS.md ← Spec de sesión y turnos (M1–M7, fases F1–F4) + conteo ciego
 │   ├── KEY49-INTEGRATION-GUIDE.md / SOP_REENVIO_SRI_KEY49.md ← SRI electrónico
 │   └── (más: CUADRE_CAJA, TOPOLOGIA_DISPENSADORES, SISTEMA_PRUEBAS, SOP_*, ...)
 │       SOP_DESTRABAR_SURTIDOR_PAUSED.md · SOP_DESTRABAR_SURTIDOR_CALLING.md

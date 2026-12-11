@@ -1,5 +1,221 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 🆕 TAREA DE DESARROLLO PROPUESTA — Conteo ciego de caja (posición oculta) — 2026-12-10
+
+> **Estado: PROPUESTA. No aprobada, no implementada, sin rama, sin tocar código.**
+> La decisión es del gerente/administrador de cada estación. Racional operativo completo
+> (ventajas, desventajas y cómo se activa): `docs/MANUAL_OPERACIONES_CAJA.md` → **Anexo F (§8.F)**.
+
+### Por qué
+
+Es el **único hueco de fraude que no deja rastro**: el POS le muestra al despachador el efectivo
+esperado y con ese número transfiere/deposita exactamente lo esperado, quedándose el **sobrante**
+(ej.: el sistema dice $100, el despachador tiene $105, transfiere $100 y cierra "cuadrado"). El POS
+**nació sin mostrar la posición**; se habilitó a pedido de los administradores (querían saber cuánto
+tener para depositar). Esta tarea recupera ese comportamiento como **modo opcional**.
+
+### Qué hay que construir
+
+Flag por estación que **oculta el efectivo esperado mientras el turno está `OPEN`** y lo muestra
+recién en el cierre. El monto de transferencia/depósito se **teclea siempre**: nunca se autocompleta
+(si se autocompleta, el modo no sirve — ver Anexo F.1).
+
+**Backend (`pos_backend/`)**
+
+| # | Cambio | Archivo |
+|---|---|---|
+| 1 | `cash_blind_mode` en `system_config` (bool, **default `false`**) y exponerlo en `/api/pos/config` junto a `max_cash_in_hand` | `app/api/config.py:220-250`, `app/schemas/__init__.py:129` |
+| 2 | `GET /shifts/{id}/cash-summary`: con flag ON y `shift.status == 'OPEN'` → `current_balance = null` + `over_limit: bool` | `app/api/cash.py:271`, `app/schemas/__init__.py:486` |
+| 3 | Quitar `running_balance` de las respuestas del POS con flag ON (alta, listado y reimpresión) | `app/api/cash.py:112,125,150,180` |
+| 4 | `POST /transfers` y `POST /cash-movements`: no devolver saldo al cliente; aprovechar para validar `amount > 0` (hoy acepta **montos negativos**) | `app/api/cash.py:88,284` |
+| 5 | **No** reactivar `_available_cash`: hace `max(result, 0)` y miente con saldos negativos | `app/api/cash.py:27` |
+| 6 | **Sin cambios**: `/close`, `/receipt-data`, Admin y reportes siguen mostrando todo | `app/api/shifts.py`, `app/api/admin/reports.py` |
+
+**POS (`pos/`)**
+
+| # | Cambio | Archivo |
+|---|---|---|
+| 7 | Pantalla de saldo: con modo ciego y turno abierto, mostrar solo "turno abierto" (sin monto) | `src/routes/(pos)/cash/summary/+page.svelte:54,150` |
+| 8 | Home: conservar la alerta de límite **sin monto** (usar `over_limit` del backend, no `cashInHand`) | `src/routes/(pos)/+page.svelte:285-293` |
+| 9 | Tipos: `current_balance: number \| null`, `over_limit?: boolean` | `src/lib/api/types.ts:524` |
+| 10 | Verificar que el monto **nunca** se precargue en transferencia ni en movimiento | `.../cash/transfer/+page.svelte`, `.../cash/movement/+page.svelte` |
+| 11 | El cierre sigue mostrando `total_cash` y la diferencia **después** de cerrar | `src/routes/shift/close/+page.svelte` |
+
+### Criterios de aceptación
+
+- [ ] Flag **OFF**: comportamiento idéntico al actual (0 cambios visibles).
+- [ ] Flag **ON** + turno abierto: **ninguna** pantalla ni respuesta del POS expone el esperado
+      (las 4 puertas del Anexo F.5: saldo, consulta, listado y alerta).
+- [ ] Flag **ON** + turno cerrado: ticket y detalle del cierre muestran el esperado y la diferencia.
+- [ ] El monto de entrega se teclea siempre; ningún botón lo autocompleta.
+- [ ] Admin, reportes y reimpresión del cierre **no cambian**.
+- [ ] Tests: `pytest` (cash-summary y movimientos con flag on/off) y `vitest` (summary y alerta sin monto).
+
+### Métrica de éxito (2 semanas)
+
+**Sobrantes con monto > 0 por cada 100 turnos cerrados**, antes vs después, y cantidad de faltantes.
+Hoy debería ser ~0 (todos copian el número); si sube, **es lo que estaba oculto**. Comparar contra los
+30 días previos (el reporte de Turnos ya trae las columnas Sobrante / Faltante).
+
+### Riesgos y decisiones abiertas
+
+1. **Pierde el autochequeo** del despachador: un error ajeno (una transferencia mal declarada por un
+   compañero) se descubre al cierre, no durante el turno.
+2. **Exige acuse de recibo del receptor.** Sin conteo al recibir, el faltante ajeno cae en el honesto.
+   Hoy ese flujo **no existe**: si se activa el ciego, hay que decidir si se implementa junto.
+3. **No es un muro**: quien suma sus ventas reconstruye el esperado. Es fricción, no prevención.
+4. **A medias es peor que nada**: si una sola puerta queda abierta, el modo es teatro y da falsa
+   sensación de control.
+5. No confundir con la seguridad de sesión (token en `localStorage`, 8 h): es otro tema, ver manual §3.5.
+
+### Fuera de alcance
+
+Aprobación previa de egresos, acuse de recibo de transferencias y conciliación de tarjeta/caja fuerte:
+son decisiones de **control humano** ya asignadas al administrador y al contador (manual §3, §4).
+
+> **Coordinación:** esta tarea comparte la pantalla de cierre con la propuesta de **control de sesión y
+turnos** (siguiente sección). Orden recomendado: primero sesión, después conteo ciego.
+
+---
+
+## 🆕 TAREA DE DESARROLLO PROPUESTA — Control de sesión y turnos (M1–M7) — 2026-12-10
+
+> **Estado: PROPUESTA. Decisiones TOMADAS el 2026-12-10; no implementada, sin rama.**
+> **Spec de implementación (autoritativa): `docs/CONTROL_SESION_TURNOS.md`** — aquí queda el resumen y
+> el porqué; el detalle de contratos, migraciones, tests y activación está en el documento.
+> Origen: brief de la sesión que investigó el incidente del **2026-12-09/10 en Naranjal** (turno fantasma
+> de `opastor`: abierto 16 h 29 min, una venta a nombre del ausente). **No es un cambio al modelo de
+> caja**: no se toca el cuadre, ni el conteo, ni Key49.
+
+### Verificación de las referencias del brief (hecha el 2026-12-10)
+
+| Afirmación | Estado |
+|---|---|
+| `shifts.py:246-253` cierra el turno anterior **en silencio**, sin calcular sobrante/faltante | ✅ confirmado |
+| `(pos)/+page.svelte:75` `handleOpenShift` es **código muerto** | ✅ confirmado: sin `on:click`; el único camino real es `shift/open/+page.svelte:52` (disparado en 45, 194, 202) |
+| `shift/close/+page.svelte:137` `handleBack()` → `/` | ✅ confirmado (dos botones: 220 y 383) |
+| `jwt_expire_minutes = 480` | ✅ `app/config.py:22` |
+| `PinKeyboard.svelte` y `verify_pin()` reutilizables | ✅ `app/services/auth_service.py:20` |
+| `users/online` se deriva de turnos `OPEN` | ✅ `app/api/cash.py:391` |
+| Job de fondo reutilizable | ✅ `dispatch_cleanup.py:212` (`run_cleanup_loop`), arrancado en `main.py:130` |
+
+**Hallazgos nuevos de esta revisión (no están en el brief y cambian el alcance):**
+
+1. **`CloseShiftRequest.notes` se acepta y se descarta**: `Shift` no tiene columna `notes`. El "motivo"
+   del cierre forzado (M3) y del automático (M5) necesita **columna propia**.
+2. **El turno en `localStorage` no está atado al usuario** (`pos/src/lib/stores/shift.ts`): guarda el
+   objeto sin verificar de quién es. Si no se limpia, una sesión nueva puede seguir viendo el turno del
+   anterior hasta que el home reconcilie (y si entra por deep link a `/cash`, no reconcilia). El `Shift`
+   ya trae `user_id` → la guarda es trivial (**M2b**).
+3. **El PIN se puede probar sin límite**: agregar reautenticación (M1) sin rate limiting crea un oráculo
+   **más rápido que el login** (no pide usuario). El rate limiting debe entrar en **F1**, no en F3.
+4. **`/users/online` muestra al fantasma como cajero en línea**: un turno olvidado aparece como
+   conectado. M5 debe marcarlo o excluirlo, si no el admin sigue viendo fantasmas.
+
+### Las medidas
+
+| ID | Finalidad | Flag (default) | Archivos principales |
+|---|---|---|---|
+| **M1** | Abrir turno exige **PIN** (acto atribuible) | `pos_require_pin_on_open` (false) | `schemas:236`, `shifts.py:239`, `shift/open`, `PinKeyboard` |
+| **M2** | **Cerrar turno cierra la sesión** | — (siempre) | `shift/close:137,220,383`, `auth.ts` |
+| **M2b** | El turno local solo vale para el usuario de la sesión | — (siempre) | `stores/shift.ts`, `+layout.svelte` |
+| **M3** | **409** si ya hay turno abierto (+`force` auditado) | — (siempre) | `shifts.py:239` |
+| **M4** | Expiración por **inactividad** | `pos_idle_logout_minutes` (20; 0=off) | `+layout.svelte`/`IdleGuard`, `/api/pos/config` |
+| **M5** | Turno **zombi**: alerta + cierre de vacíos | `shift_zombie_warn_hours` (4), `shift_zombie_autoclose_hours` (12) | servicio nuevo + endpoint admin |
+| **M6** | Auditoría de accesos (IP/equipo) | — | middleware + logger |
+| **M7** | Invalidación de sesión **en el servidor** | — (decisión) | `users.token_version` + `deps.py` |
+
+**M1 · PIN al abrir turno.** `OpenShiftRequest += pin`. Validar con `verify_pin()` **antes** de
+`db.add`; PIN malo → `401` explícito, sin crear nada; el PIN no se escribe en logs ni en la respuesta.
+Tocar **solo** `shift/open` (el otro handler es código muerto). *Riesgo:* con PIN compartido pierde
+fuerza; el límite de intentos lo cubre F1.
+
+**M2 · Cerrar turno = cerrar sesión.** En «Turno cerrado», el botón final hace `auth.logout()` +
+`shift.clear()` + `/login`. **Orden obligatorio: primero imprimir, después salir** — con conteo ciego,
+la pantalla de cierre es el único lugar donde se ve el esperado y la diferencia.
+
+**M2b · Turno atado al usuario (nuevo).** Al montar la app: si `$shift && $auth.user &&
+$shift.user_id !== $auth.user.user_id` → `shift.clear()`. Cubre la sesión heredada **y** el deep link que
+no reconcilia. Cierra de paso el "estado viejo" que permite registrar movimientos sobre un turno ajeno.
+
+**M3 · 409 sin cierre silencioso.** Si hay turno `OPEN` del usuario → `409` con `shift_id` y
+`opened_at`. Escape `force` + motivo para ADMIN (¿también SUPERVISOR? decisión 8), **registrado**.
+*Dependencia dura:* M3 sin M5 deja al despachador atrapado por el turno fantasma de un compañero →
+M5 (o el `force`) deben ir en la misma fase.
+
+**M4 · Inactividad.** Temporizador de **interacción del usuario** (toques, teclas, navegación); el
+polling (2 s/3 s/30 s) y el SSE **no** cuentan. Aviso a los 60 s con «Seguir». Al vencer: logout +
+`/login`. Un despacho `AUTHORIZED` no se pierde: se retoma al volver a entrar. *Límite honesto:* es un
+control de UX; el servidor no lo hace cumplir.
+
+**M5 · Turno zombi.** Cada 10 min: `WARN` si no hay actividad hace > 4 h; **cierre automático solo si
+el turno está vacío** (0 despachos no cancelados, 0 movimientos de caja, 0 transferencias que lo
+referencien) **y** tiene > 12 h. El chequeo de "vacío" va **dentro de la transacción**. Si hay plata o
+ventas: no se toca, se lista para cierre auditado. Migración: `shifts.close_reason`
+(`MANUAL | AUTO_EMPTY | FORCED`) + `shifts.close_notes` (que además arregla el `notes` que hoy se
+descarta).
+
+**M6 · Auditoría.** Línea estructurada en login, `shifts/open` y `shifts/close`: usuario, IP
+(`X-Forwarded-For`), User-Agent, resultado. Sin PIN y sin datos de la venta. Empezar por **log**
+(`access_event`), tabla solo si se necesita histórico consultable.
+
+**M7 · Invalidación en servidor (nuevo, opcional).** `users.token_version` en el JWT + comparación en
+`get_current_user`; logout lo incrementa. Es lo único que cierra el **token copiado o robado** — M2 y
+M4 solo limpian el cliente. *Costo:* al salir se cierran **todas** las sesiones de ese usuario (con 1–2
+terminales por persona es aceptable; decisión 7).
+
+### Fases (revisadas)
+
+| Fase | Contenido | Migración | Riesgo | Versión |
+|---|---|---|---|---|
+| **F1** | M1 + M2 + M2b + M3 + rate limiting (PIN y login) | No | Bajo | v0.47.0 |
+| **F2** | M4 + M5 + Admin «Turnos con problemas» + `close_reason`/`close_notes` | Sí (1) | Medio | v0.48.0 |
+| **F3** | M6 (solo log) + M7 (`token_version`) + `POST /auth/logout` | Sí (1) | Bajo | v0.49.0 |
+| **F4** | Identidad de terminal — **hasta 4 islas, obligatoria (decisión 4)** + `terminal_code` | Sí (1) | Medio | v0.50.0 |
+
+### Plan conjunto con el conteo ciego (para no pisarse)
+
+| Punto | Acuerdo |
+|---|---|
+| Complementarios | El ciego cierra el **sobrante no declarado**; M1–M7 cierran la **suplantación de sesión**. El manual §8.F.7 ya dice que el ciego no evita usar el PIN de un compañero |
+| **Orden** | **Primero sesión (M2/M2b), después ciego.** El ciego depende de la pantalla de cierre (mostrar el esperado después de cerrar y antes de imprimir) |
+| Archivos compartidos | `shift/close/+page.svelte` (M2 + ciego) · `(pos)/+page.svelte` (alerta del ciego + M2b/M4) · `types.ts` |
+| Sin cruces | El ciego no toca `auth.ts`; M2 no toca `cash.py` |
+| Flags independientes | `cash_blind_mode` vs `pos_require_pin_on_open` / `pos_idle_logout_minutes` / `shift_zombie_*`. **No acoplar** |
+| Ramas y tags | Un PR y un tag por fase; nunca mezclar ciego y sesión en el mismo commit |
+
+### Decisiones tomadas (2026-12-10)
+
+| # | Pregunta | Decisión |
+|---|---|---|
+| 1 | ¿M1 activado por defecto? | **SÍ**, en las dos estaciones (default operativo `true`) |
+| 2 | Inactividad / zombi | **20 min** · aviso **4 h** · cierre de vacíos **12 h** |
+| 3 | ¿Cierre automático de vacíos? | **SÍ**, con la guarda «vacío» dentro de la transacción |
+| 4 | Terminales por estación | **Hasta el número de islas (4 habituales)** → F4 deja de ser opcional |
+| 5 | ¿PIN por persona o compartido? | **Por persona** |
+| 6 | Auditoría: tabla o log | **Solo LOG** (sin tabla `access_events`) |
+| 7 | ¿M7 (invalidación en servidor)? | **SÍ** |
+| 8 | ¿Quién fuerza un cierre? | **ADMIN y SUPERVISOR**, con motivo obligatorio |
+
+**Pendiente solo de ejecución, no de decisión.** Detalle completo: `docs/CONTROL_SESION_TURNOS.md`.
+
+### Métricas (2 semanas después)
+
+- **Turnos `OPEN` con más de 4 h sin actividad → 0.**
+- **Aperturas sin login previo del mismo usuario (requiere M6) → 0** — es la firma exacta del incidente.
+- Turnos cerrados con `close_reason = AUTO_EMPTY`: revisar que de verdad estuvieran vacíos.
+- Revisar a mano: despachos autorizados por alguien distinto del dueño del turno (hoy **7**, turnos 12/22/27/28). **No es anomalía por sí solo**: cobrar por otro es legítimo (manual §1.7).
+- Sobrantes y faltantes por 100 turnos (métrica compartida con el conteo ciego).
+
+### Documentación a actualizar **cuando el código esté en `main`** (no antes)
+
+- Manual `docs/MANUAL_OPERACIONES_CAJA.md`: §2.1 (PIN al abrir) · §2.6 (salir cierra sesión) · §3.5 (la
+  inactividad ya no es solo humana) · §7 (quitar las filas que dejen de ser ciertas).
+- `AGENTS.md` (reglas nuevas) y este mismo archivo.
+- **Hoy no se toca el manual**: describe la realidad, y estas mejoras todavía no existen.
+
+---
+
 ## 📌 Resumen de la sesión 2026-12-08 (clave de acceso SRI + PAUTE actualizado + Key49 activado)
 
 **Versión: `v0.46.8`** · `main` y tags en `origin` · **Naranjal y PAUTE corriendo `v0.46.7`** (el
@@ -102,6 +318,15 @@ CLI `v0.46.8` copiado a **los dos** servidores.
 - [ ] Evaluar **habilitar `NOPASSWD` para `powerfin-gas`** en PAUTE (hoy el deploy exige contraseña).
 - [ ] El backlog anterior sigue vivo (extranjeros sin cédula, crédito POS UX, precios programados,
       pago mixto, etc.).
+- [ ] **PROPUESTA (sin aprobar): conteo ciego de caja** — ocultar el efectivo esperado al
+      despachador mientras el turno está abierto (flag `cash_blind_mode`, default OFF). Cierra el
+      único hueco sin rastro: el **sobrante no declarado**. Spec en la entrada del 2026-12-10;
+      racional en `docs/MANUAL_OPERACIONES_CAJA.md` §8.F.
+- [ ] **PROPUESTA (sin aprobar): control de sesión y turnos (M1–M7)** — PIN al abrir turno, cerrar
+      turno cierra sesión, turno local atado al usuario, `409` sin cierre silencioso, expiración por
+      inactividad, turno zombi, auditoría de accesos e invalidación en servidor. Nace del **turno
+      fantasma de Naranjal (9-10 dic)**. Fases F1–F4 en la entrada del 2026-12-10. **Orden: sesión
+      primero, conteo ciego después.**
 
 
 ## 📌 Resumen de la sesión 2026-12-07 (primera operación real en Naranjal)

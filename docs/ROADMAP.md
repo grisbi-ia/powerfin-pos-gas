@@ -920,3 +920,21 @@ autoridad de la clave (Key49 como transporte + firma). Y poner **PAUTE al día**
 | Post-17      | `v0.40.8` | Fix: utilidad congelada entre vistas + limpieza de charts |
 | Post-17      | `v0.40.9` | Deploy de Admin v0.40.8 y documentación del estado en producción |
 | Post-17      | `v0.40.10` | Fix: fuga de suscripciones SSE en FusionBridge (OOM) + watchdog de salud y `MemoryMax` |
+
+---
+
+## Propuestas pendientes (NO implementadas)
+
+Nada de esta sección está aprobado para código: son especificaciones listas para ejecutar.
+Se marcan como `[x]` cuando la fase cierra y se mueven arriba con su versión real.
+
+| Fase | Versión prevista | Contenido | Spec |
+|---|---|---|---|
+| **F1** | `v0.47.0` | PIN al abrir turno · cerrar turno cierra sesión · turno local atado al usuario · `409` sin cierre silencioso · rate limiting | `docs/CONTROL_SESION_TURNOS.md` |
+| **F2** | `v0.48.0` | Expiración por inactividad · turno zombi (alerta + cierre de vacíos) · Admin «Turnos con problemas» | `docs/CONTROL_SESION_TURNOS.md` |
+| **F3** | `v0.49.0` | Auditoría de accesos (log) · invalidación de sesión en servidor (`token_version`) | `docs/CONTROL_SESION_TURNOS.md` |
+| **F4** | `v0.50.0` | Identidad de terminal (hasta 4 islas) · `terminal_code` | `docs/CONTROL_SESION_TURNOS.md` |
+| **CC** | `v0.51.0` | Conteo ciego de caja (`cash_blind_mode`) — **después** de F1–F3 | `NEXT_SESSION.md` + manual Anexo F |
+
+> **Orden obligatorio:** F1–F3 → conteo ciego. El conteo ciego depende de la pantalla de cierre, que
+> F1 modifica.

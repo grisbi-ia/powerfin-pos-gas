@@ -3,6 +3,14 @@
 Documento de referencia para entender qué despachos y movimientos afectan el
 efectivo al cerrar turno, y cómo consultarlo correctamente desde la base de datos.
 
+> **Documentación relacionada** (mantener sincronizada con cada cambio):
+> - `docs/MANUAL_OPERACIONES_CAJA.md` — el **procedimiento operativo** por rol (despachador,
+>   administrador, contador) y los anexos imprimibles.
+> - `docs/CONTROL_SESION_TURNOS.md` — identidad de sesión y turnos (PIN al abrir, logout al cerrar,
+>   `409`, inactividad, turno zombi). Sus fases F1–F4 **modifican el cierre de turno**: revisar antes
+>   de tocar este cuadre.
+> - `docs/FORMAS_DE_PAGO.md` — semántica de métodos de pago (qué es efectivo y qué no).
+
 ## 1. Ciclo de vida del despacho
 
 ```
