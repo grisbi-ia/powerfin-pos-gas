@@ -6,6 +6,7 @@
 	import { config } from '$lib/stores/config';
 	import * as powerfin from '$lib/api/powerfin';
 	import * as bridge from '$lib/api/bridge';
+	import { buildShiftCloseTicketData } from '$lib/utils/shift-close-ticket';
 	import type { CloseShiftResponse, MechanicalMeterConfig, ShiftMeterPair } from '$lib/api/types';
 
 	let loading = false;
@@ -68,63 +69,16 @@
 		if (!result || !$config || printing) return;
 		printing = true;
 		const loc = $config.location;
-		// `total_cash` viene calculado del backend (fuente única: ticket, reimpresión
-		// y sobrante/faltante). Antes se sumaba acá y duplicaba las transferencias
-		// recibidas, porque `cash_income` también las incluía.
-		const totalCash = Number(result.total_cash ?? 0);
-		const totalSales = result.sales_cash + result.non_cash_sales.reduce((s, n) => s + n.total, 0);
 		try {
 			await bridge.printReceipt({
 				type: 'SHIFT_CLOSE',
 				printerIp: $config?.cash_printer_ip || '',
 				printerPort: $config?.cash_printer_port || 9100,
-				shiftData: {
-					locationName: loc?.name || '',
-					locationAddress: loc?.address || '',
-					locationRuc: loc?.ruc || '',
-					locationPhone: loc?.phone || '',
-					date: new Date().toLocaleDateString('es-EC'),
-					time: new Date().toLocaleTimeString('es-EC'),
-					userName: ($shift as any)?.user_name || '',
-					shiftId: String(result.shift_id),
-					openedAt: '',
-					closedAt: result.closed_at ? new Date(result.closed_at).toLocaleString('es-EC') : '',
-					openingCash: result.opening_cash.toFixed(2),
-					salesCash: result.sales_cash.toFixed(2),
-					salesCashCount: String(result.sales_cash_count),
-					income: result.cash_income.toFixed(2),
-					incomeCount: String(result.cash_income_count),
-					expense: result.cash_expense.toFixed(2),
-					expenseCount: String(result.cash_expense_count),
-					deposits: result.cash_deposits.toFixed(2),
-					depositsCount: String(result.cash_deposits_count),
-					transfersOut: result.cash_transfers_out.toFixed(2),
-					transfersOutCount: String(result.cash_transfers_out_count),
-					transfersIn: result.cash_transfers_in.toFixed(2),
-					transfersInCount: String(result.cash_transfers_in_count),
-					safeDrops: result.cash_safe_drops.toFixed(2),
-					safeDropsCount: String(result.cash_safe_drops_count),
-					// `surplus`/`shortage` son Decimal en el backend: un cero puede llegar
-					// como el string "0" (el middleware solo convierte decimales con punto).
-					surplus: Number(result.surplus ?? 0) > 0 ? Number(result.surplus).toFixed(2) : '',
-					shortage: Number(result.shortage ?? 0) > 0 ? Number(result.shortage).toFixed(2) : '',
-					totalCash: totalCash.toFixed(2),
-					totalSales: totalSales.toFixed(2),
-					nonCashSales: result.non_cash_sales.map(n => ({
-						method_name: n.method_name,
-						count: n.count,
-						total: n.total.toFixed(2),
-					})),
-					meterReadings: (result.meter_readings || []).map(pair => ({
-						meter_name: pair.meter_name,
-						dispenser_name: pair.dispenser_name || '',
-						grade_name: pair.grade_name || '',
-						hose_side: pair.hose_side || '',
-						opening: pair.opening_reading != null ? Number(pair.opening_reading).toFixed(2) : '—',
-						closing: pair.closing_reading != null ? Number(pair.closing_reading).toFixed(2) : '—',
-						difference: pair.difference != null ? Number(pair.difference).toFixed(2) : '—',
-					})),
-				}
+				// Same builder as the reprint (history): USUARIO from the backend's
+				// `cashier_name` (the store is already cleared here, so reading it
+				// printed USUARIO: blank), APERTURA/CIERRE from the shift's own
+				// instants, and date/time = closing moment, not print moment.
+				shiftData: buildShiftCloseTicketData(result, loc)
 			});
 			printed = true;
 		} catch {

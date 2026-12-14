@@ -269,6 +269,11 @@ class CloseShiftResponse(BaseModel):
     total_volume: Decimal = Decimal("0")
     dispatch_count: int = 0
     accounting_cash_code: Optional[str] = None
+    # Name of the cashier who owns the shift: what the ticket prints as
+    # USUARIO. It used to travel inside `accounting_cash_code`, which meant
+    # two different things per endpoint (`/close` sent the code, `/receipt-data`
+    # sent the name) — see docs/CUADRE_CAJA.md.
+    cashier_name: Optional[str] = None
     # Cash movement breakdown
     cash_income: Decimal = Decimal("0")
     cash_income_count: int = 0

@@ -328,6 +328,19 @@ CROSS JOIN cash_mov cm;
 5. **Nunca contar CANCELLED.** No aportan al conteo, no aportan al efectivo,
    y su `sri_status` es NULL para evitar que lleguen al SRI.
 
+6. **El ticket de cierre se arma en un solo lugar, y las horas son de Ecuador.**
+   `pos/src/lib/utils/shift-close-ticket.ts` (`buildShiftCloseTicketData`) es el
+   único constructor del payload `SHIFT_CLOSE`: lo usan el cierre y la
+   reimpresión del historial, así que el ticket sale igual por los dos caminos
+   (la reimpresión solo agrega `isReprint: true`). El `USUARIO` sale de
+   `CloseShiftResponse.cashier_name` — `accounting_cash_code` es el **código
+   contable** (`CAJ000006`), no el nombre, y antes `/close` mandaba el código y
+   `/receipt-data` el nombre en el mismo campo. `FECHA`/`HORA` del encabezado,
+   `APERTURA` y `CIERRE` son los instantes del turno (`opened_at`/`closed_at`),
+   no el momento de imprimir, y se formatean siempre en
+   `America/Guayaquil` (`ticket-datetime.ts`): la tablet puede estar en UTC y
+   aun así el ticket imprime la hora local.
+
 ---
 
 ## 7. Referencia rápida — script listo para usar

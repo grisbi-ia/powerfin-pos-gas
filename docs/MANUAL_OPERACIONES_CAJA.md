@@ -301,6 +301,10 @@ Cuatro operaciones, y **todas dejan ticket**:
 4. Cerrar el turno e **imprimir el ticket de cierre**.
 5. Revisar el ticket: **CUADRADO** es lo normal. Si dice sobrante o faltante, no se
    "arregla": se informa al administrador **en el momento**, con el ticket en mano.
+   El ticket debe mostrar tu **nombre** (USUARIO), la **hora de apertura** y la **hora de
+   cierre** del turno, y la fecha/hora del encabezado es la del cierre (no la de
+   impresión). Si alguno de esos campos sale vacío, es un error del sistema: avisa al
+   administrador y reimprime desde **Historial → Reimprimir cierre**.
 6. **CERRAR SESIÓN.** Al terminar el turno, y siempre que te retires del dispositivo,
    cerrar sesión y **verificar que el POS vuelva a la pantalla de inicio de sesión**.
 

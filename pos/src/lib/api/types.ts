@@ -244,6 +244,9 @@ export interface CloseShiftRequest {
 export interface CloseShiftResponse {
 	shift_id: number;
 	closed_at: string;
+	opened_at?: string | null;
+	/** Name of the cashier who owns the shift — printed as USUARIO on the ticket. */
+	cashier_name?: string | null;
 	opening_cash: number;
 	surplus: number;
 	shortage: number;

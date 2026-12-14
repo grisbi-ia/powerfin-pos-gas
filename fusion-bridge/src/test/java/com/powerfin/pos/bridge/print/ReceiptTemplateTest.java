@@ -213,6 +213,36 @@ class ReceiptTemplateTest {
     }
 
     @Test
+    void shiftCloseTicket_printsCashierAndBothMoments() {
+        // Exact payload shape the POS sends (shiftData, camelCase). Regression:
+        // USUARIO and APERTURA printed blank and the header time was the print
+        // moment, not the closing moment.
+        java.util.Map<String, Object> shiftData = new java.util.LinkedHashMap<>();
+        shiftData.put("locationName", "NEOGUAYAS NARANJAL");
+        shiftData.put("date", "13/12/2026");
+        shiftData.put("time", "23:52:59");
+        shiftData.put("userName", "Omar Pástor López");
+        shiftData.put("shiftId", "44");
+        shiftData.put("openedAt", "13/12/2026 21:56:03");
+        shiftData.put("closedAt", "13/12/2026 23:52:59");
+        shiftData.put("surplus", "");
+        shiftData.put("shortage", "");
+        shiftData.put("totalCash", "293.99");
+        java.util.Map<String, Object> request = java.util.Map.of("shiftData", shiftData);
+
+        ReceiptBuilder.ShiftCloseData data = ReceiptBuilder.ShiftCloseData.fromMap(request);
+        String text = printedText(renderer.renderShiftClose(data));
+
+        assertTrue(text.contains("FECHA: 13/12/2026  HORA: 23:52:59"), text);
+        assertTrue(text.contains("USUARIO: Omar Pástor López"), text);
+        assertTrue(text.contains("TURNO: #44"), text);
+        assertTrue(text.contains("APERTURA: 13/12/2026 21:56:03"), text);
+        assertTrue(text.contains("CIERRE: 13/12/2026 23:52:59"), text);
+        assertFalse(text.contains("SOBRANTE"), "no surplus line when there is none");
+        assertFalse(text.contains("FALTANTE"), "no shortage line when there is none");
+    }
+
+    @Test
     void render_noFeedTagWhenThereIsNoCreditBlock() {
         ReceiptBuilder.FuelReceiptData data = minimalData();
         data.contractCode = null;
@@ -383,6 +413,12 @@ class ReceiptTemplateTest {
     }
 
     // ── Helpers ──────────────────────────────────────────────
+
+    /** Printed text without ESC/POS control bytes, for assertions on what the paper shows. */
+    private static String printedText(byte[] receipt) {
+        String raw = new String(receipt, java.nio.charset.StandardCharsets.UTF_8);
+        return raw.replaceAll("[\\x00-\\x1f]", "");
+    }
 
     private ReceiptBuilder.FuelReceiptData minimalData() {
         ReceiptBuilder.FuelReceiptData data = new ReceiptBuilder.FuelReceiptData();

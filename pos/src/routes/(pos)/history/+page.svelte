@@ -9,6 +9,7 @@
 	import { configStore } from '$lib/stores/config';
 	import * as powerfin from '$lib/api/powerfin';
 	import * as bridge from '$lib/api/bridge';
+	import { buildShiftCloseTicketData } from '$lib/utils/shift-close-ticket';
 	import type { DispatchOrder, CashMovement } from '$lib/api/types';
 
 	let dispatches: DispatchOrder[] = [];
@@ -250,42 +251,10 @@
 			const loc = cfg?.location;
 			const printerIp = cfg?.cash_printer_ip || (cfg?.dispensers?.[0]?.printer_ip) || '';
 			const printerPort = cfg?.cash_printer_port || (cfg?.dispensers?.[0]?.printer_port) || 9100;
-			// Map backend snake_case to FusionBridge camelCase
-			// Reprint must respect the shift's close date/time, not the reprint moment
-			const closeTime = (raw as any).closed_at ? new Date((raw as any).closed_at) : new Date();
-			const data: Record<string, unknown> = {
-				date: closeTime.toLocaleDateString('es-EC'),
-				time: closeTime.toLocaleTimeString('es-EC'),
-				locationName: loc?.name || '',
-				locationAddress: loc?.address || '',
-				locationRuc: loc?.ruc || '',
-				locationPhone: loc?.phone || '',
-				shiftId: String(raw.shift_id ?? ''),
-				userName: (raw as any).accounting_cash_code || '',
-				openedAt: (raw as any).opened_at || '',
-				closedAt: raw.closed_at || '',
-				openingCash: String(raw.opening_cash ?? '0'),
-				salesCash: String(raw.sales_cash ?? '0'),
-				salesCashCount: String(raw.sales_cash_count ?? '0'),
-				income: String(raw.cash_income ?? '0'),
-				incomeCount: String(raw.cash_income_count ?? '0'),
-				expense: String(raw.cash_expense ?? '0'),
-				expenseCount: String(raw.cash_expense_count ?? '0'),
-				deposits: String(raw.cash_deposits ?? '0'),
-				depositsCount: String(raw.cash_deposits_count ?? '0'),
-				transfersOut: String(raw.cash_transfers_out ?? '0'),
-				transfersOutCount: String(raw.cash_transfers_out_count ?? '0'),
-				transfersIn: String(raw.cash_transfers_in ?? '0'),
-				transfersInCount: String(raw.cash_transfers_in_count ?? '0'),
-				safeDrops: String(raw.cash_safe_drops ?? '0'),
-				safeDropsCount: String(raw.cash_safe_drops_count ?? '0'),
-				totalCash: String(raw.total_cash ?? '0'),
-				surplus: String(raw.surplus ?? ''),
-				shortage: String(raw.shortage ?? ''),
-				totalSales: String(raw.total_sales ?? '0'),
-				nonCashSales: raw.non_cash_sales || [],
-				isReprint: true,
-			};
+			// Same builder as the fresh close ticket: dates in Ecuador time from
+			// the shift's own instants (not the reprint moment), USUARIO from
+			// `cashier_name`.
+			const data = buildShiftCloseTicketData(raw, loc, { isReprint: true });
 			await bridge.printReceipt({ type: 'SHIFT_CLOSE', printerIp, printerPort, shiftData: data });
 		} catch (err) { console.error(err); }
 		finally { printing = null; }

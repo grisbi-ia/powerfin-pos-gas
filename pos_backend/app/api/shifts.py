@@ -336,14 +336,18 @@ async def get_shift_receipt_data(
             ),
         )
 
+    # Cashier name for the ticket (USUARIO). The shift belongs to its owner,
+    # not necessarily to whoever presses close.
+    from app.models.user import User as UserModel
+    owner = (await db.execute(
+        select(UserModel.name, UserModel.accounting_cash_code)
+        .where(UserModel.user_id == shift.user_id)
+    )).one_or_none()
+    cashier_name = (owner.name if owner else "") or ""
+    cashier_code = owner.accounting_cash_code if owner else None
+
     # Recompute financial summary from DB (same queries as close_shift)
     summary = await _compute_shift_summary(db, shift_id)
-
-    # Get cashier name for receipt
-    from app.models.user import User as UserModel
-    cashier_name = await db.scalar(
-        select(UserModel.name).where(UserModel.user_id == shift.user_id)
-    ) or ""
 
     # Read surplus/shortage from the shift record (set during close)
     surplus = float(shift.surplus or 0)
@@ -361,7 +365,8 @@ async def get_shift_receipt_data(
         total_sales=round(summary["sales_cash"] + sum(n["total"] for n in summary["non_cash_sales"]), 2),
         total_volume=0,
         dispatch_count=summary["dispatch_count"],
-        accounting_cash_code=cashier_name,  # sent as cash_code, used as cashier name on receipt
+        accounting_cash_code=cashier_code,
+        cashier_name=cashier_name,
         accounting_branch_code=summary.get("branch_code"),
         cash_income=round(summary["income"], 2),
         cash_income_count=summary["income_count"],
@@ -462,6 +467,11 @@ async def close_shift(
 
     meter_pairs = await _build_meter_pairs(db, shift_id)
 
+    from app.models.user import User as UserModel
+    owner = (await db.execute(
+        select(UserModel.name).where(UserModel.user_id == shift.user_id)
+    )).one_or_none()
+
     return CloseShiftResponse(
         shift_id=shift_id,
         closed_at=shift.closed_at,
@@ -473,6 +483,7 @@ async def close_shift(
         total_volume=0,
         dispatch_count=summary["dispatch_count"],
         accounting_cash_code=current_user.accounting_cash_code,
+        cashier_name=(owner.name if owner else "") or None,
         accounting_branch_code=summary["branch_code"],
         cash_income=round(summary["income"], 2),
         cash_income_count=summary["income_count"],

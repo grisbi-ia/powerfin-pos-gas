@@ -410,8 +410,8 @@ export async function getShiftCashSummary(
 export async function getShiftReceiptData(
 	token: string,
 	shiftId: number
-): Promise<Record<string, unknown>> {
-	if (USE_MOCKS_POWERFIN) return mock.getShiftCashSummary(token, shiftId) as unknown as Record<string, unknown>;
+): Promise<import('./types').CloseShiftResponse> {
+	if (USE_MOCKS_POWERFIN) return mock.getShiftCashSummary(token, shiftId) as unknown as import('./types').CloseShiftResponse;
 	const res = await fetch(powerfinUrl(`/api/pos/shifts/${shiftId}/receipt-data`), {
 		headers: { Authorization: `Bearer ${token}` }
 	});

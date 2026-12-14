@@ -476,6 +476,19 @@ Ready for production integration with POS frontend.
       perdían). Tests: 705.
 - [x] **v0.46.8 — deploy sin romper el servicio**: `chown` + limpieza de `__pycache__` después de
       `alembic` y después de cada `npm run build` (ver la regla de deploy).
+- [x] **v0.46.11 — ticket de cierre de turno: USUARIO, APERTURA, CIERRE y hora correcta.** El
+      ticket recién cerrado salía con `USUARIO:` y `APERTURA:` **en blanco** (leía
+      `$shift.user_name` de un store que la página ya había limpiado con `shift.clear()`, y
+      `openedAt` iba hardcodeado `''`), y `FECHA`/`HORA` eran el **momento de imprimir**, no el del
+      cierre. La reimpresión iba por otro camino y mandaba `opened_at`/`closed_at` como **ISO
+      crudo** y `surplus: "0"` (que se colaba al `{#surplus}` del bridge → imprimía
+      `SOBRANTE: $ 0`). Ahora hay **un solo constructor**
+      (`pos/src/lib/utils/shift-close-ticket.ts` → `buildShiftCloseTicketData`) usado por cierre e
+      historial, con fechas en `America/Guayaquil` (`ticket-datetime.ts`), `USUARIO` desde
+      `CloseShiftResponse.cashier_name` (campo nuevo; `accounting_cash_code` vuelve a ser solo el
+      código contable — antes `/close` mandaba el código y `/receipt-data` el nombre en el mismo
+      campo). Tests: backend **706**, POS **108**, bridge **89**. Ver `docs/CUADRE_CAJA.md` §6.6 y
+      manual §2.6.5.
 - [x] **PAUTE actualizado `v0.40.10` → `v0.46.7`**: migraciones `b7c8d9e0f1a2` y `c9d0e1f2a3b4`,
       `CREDITPU`/`CREDITPR` activos con su `credit_contract_type`, `CAJ000003` corregido a
       `sri_code 19`, contratos 1/2/4 con los 3 combustibles.
@@ -584,6 +597,10 @@ Ready for production integration with POS frontend.
 ### Powerfin POS (SvelteKit)
 - Svelte components: PascalCase (e.g. `DispenserCard.svelte`), TS files: kebab-case
 - No business logic in Svelte components — use `$lib/api/` and stores
+- **Ticket de cierre de turno**: un solo constructor (`src/lib/utils/shift-close-ticket.ts`)
+  para el cierre y la reimpresión. Fechas/horas del ticket **siempre** en `America/Guayaquil`
+  (`src/lib/utils/ticket-datetime.ts`), nunca `toLocaleString('es-EC')` suelto: la tablet puede
+  estar en UTC. El `USUARIO` sale de `cashier_name` (el store `$shift` ya está limpio al imprimir).
 - Print policy config: `PRINTER_POLICY` env var (ALWAYS | ASK | NEVER)
 - ESC/POS library: `escpos-coffee` 4.1.0
 - **Interlineado del ticket**: **`ESC 2`** (default del equipo), constante `LINE_SPACING` en

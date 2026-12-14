@@ -75,7 +75,33 @@ class TestShiftReceiptData:
         # Same instant as the close, so the reprint keeps the original date/time
         # (the two representations differ: in-memory tz offset vs UTC from the DB)
         assert _parse_iso(data["closed_at"]) == _parse_iso(closed_at)
-        assert data["accounting_cash_code"] == "Carlos Sarmiento"
+        # The ticket prints USUARIO from `cashier_name`. `accounting_cash_code`
+        # is the accounting code and nothing else (it used to carry the name on
+        # this endpoint and the code on /close).
+        assert data["cashier_name"] == "Carlos Sarmiento"
+        assert data["accounting_cash_code"] == "CAJA-01"
+
+    async def test_close_response_carries_cashier_and_both_moments(self, client):
+        """The just-closed ticket must not print USUARIO: / APERTURA: blank.
+
+        Regression: the POS read `user_name` from a shift store it had already
+        cleared (`shift.clear()`), and sent `openedAt: ''` hardcoded.
+        """
+        shift_id = await _open_shift(client)
+
+        close_resp = await client.post(
+            f"/api/pos/shifts/{shift_id}/close",
+            headers=_dispatcher_headers(),
+            json={},
+        )
+
+        assert close_resp.status_code == 200, close_resp.text
+        data = close_resp.json()
+        assert data["cashier_name"] == "Carlos Sarmiento"
+        assert data["accounting_cash_code"] == "CAJA-01"
+        assert data["opened_at"] is not None
+        assert data["closed_at"] is not None
+        assert _parse_iso(data["opened_at"]) <= _parse_iso(data["closed_at"])
 
     async def test_closed_flag_without_closed_at_returns_409(self, client, db):
         """Inconsistent row (status CLOSED, closed_at NULL) must not 500 either."""
