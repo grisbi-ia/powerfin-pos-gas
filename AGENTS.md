@@ -489,6 +489,14 @@ Ready for production integration with POS frontend.
       código contable — antes `/close` mandaba el código y `/receipt-data` el nombre en el mismo
       campo). Tests: backend **706**, POS **108**, bridge **89**. Ver `docs/CUADRE_CAJA.md` §6.6 y
       manual §2.6.5.
+- [x] **v0.46.12 — `scripts/fix_payment_method.py` + PAUTE igual que Naranjal.** Nueva herramienta
+      para corregir la forma de pago de un despacho ya cobrado (`dispatch_payments`: efectivo →
+      transferencia con referencia; dry-run por defecto, `--apply` con respaldo CSV e idempotente;
+      mueve el efectivo esperado del turno; **no** reemite la factura SRI — avisa). PAUTE pasó a
+      `app ALL=(ALL:ALL) NOPASSWD: ALL` + fuera del grupo `sudo` → deploy automatizado con
+      `estacion.sh` en las dos estaciones (medido: Naranjal 33 s, PAUTE 28,7 s). Ambas en
+      `v0.46.11`; se borraron 2 archivos sueltos e inútiles en `pos/src` de PAUTE. Bitácoras de las
+      dos estaciones al día (la de PAUTE es nueva). Ver `docs/FORMAS_DE_PAGO.md` §6.
 - [x] **PAUTE actualizado `v0.40.10` → `v0.46.7`**: migraciones `b7c8d9e0f1a2` y `c9d0e1f2a3b4`,
       `CREDITPU`/`CREDITPR` activos con su `credit_contract_type`, `CAJ000003` corregido a
       `sri_code 19`, contratos 1/2/4 con los 3 combustibles.

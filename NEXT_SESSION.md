@@ -1,5 +1,61 @@
 # NEXT_SESSION.md — Powerfin POS
 
+## 📌 Resumen de la sesión 2026-12-15 (v0.46.11 → ticket de cierre + script forma de pago + PAUTE al día)
+
+**Versión: `v0.46.12`** · `main` y tags en `origin` · **Naranjal y PAUTE corriendo `v0.46.11`**.
+
+### 1. Ticket de cierre de turno (v0.46.11) — desplegado en las dos estaciones
+
+Salía con `USUARIO:` y `APERTURA:` **en blanco** (leía `$shift.user_name` de un store que la
+página ya había limpiado con `shift.clear()`, y `openedAt` iba hardcodeado `''`) y `FECHA`/`HORA`
+= momento de imprimir. La reimpresión iba por otro camino y mandaba `opened_at`/`closed_at` como
+ISO crudo y `surplus: "0"` (se colaba al `{#surplus}` del bridge → `SOBRANTE: $ 0`).
+
+- **Un solo constructor** del payload `SHIFT_CLOSE`: `pos/src/lib/utils/shift-close-ticket.ts`
+  (cierre + reimpresión). Fechas en `America/Guayaquil` (`ticket-datetime.ts`).
+- Backend: `CloseShiftResponse.cashier_name` nuevo en `/close` y `/receipt-data`;
+  `accounting_cash_code` vuelve a ser solo el código contable.
+- Docs: `docs/CUADRE_CAJA.md` §6.6 y `docs/MANUAL_OPERACIONES_CAJA.md` §2.6.5.
+- Tests: backend **706**, POS **108**, bridge **89**.
+
+### 2. Corregir la forma de pago de un despacho ya cobrado
+
+Caso real: factura `002-201-000000133` ($178,00, despacho `#2149`, turno 33 de Naranjal) cobrada
+como EFECTIVO cuando fue **transferencia** (ref. `63554178`). Se corrigió `dispatch_payments` →
+transferencias del turno **$325 → $503** y efectivo esperado **$461,99 → $283,99**.
+**Decisión fiscal**: la factura ya `AUTHORIZED` queda con `01`; no se reemite ni se abre NC.
+
+Nueva herramienta `scripts/fix_payment_method.py` (dry-run por defecto, `--apply` con respaldo CSV,
+idempotente, aviso fiscal). Documentada en `docs/FORMAS_DE_PAGO.md` §6 y `docs/CUADRE_CAJA.md` §6.7.
+
+### 3. PAUTE al día (igual que Naranjal)
+
+- `sudo` sin contraseña para `app` (`/etc/sudoers.d/powerfin`, `app ALL=(ALL:ALL) NOPASSWD: ALL`,
+  y `app` fuera del grupo `sudo`) → el deploy se automatiza con `estacion.sh` en las dos.
+- Deploy `v0.46.7` → `v0.46.11` (backend + frontend, 28,7 s). Naranjal: 33 s.
+- Limpieza: 2 archivos sueltos e inútiles (`pos/src/powerfin.ts`, `pos/src/SaleWizard.svelte`).
+- Docs de deploy actualizadas: `AGENTS.md`, `docs/ACTUALIZACION.md`, `docs/DEPLOY_QUICK.md`.
+- Bitácoras: `docs/estaciones/neoguayas-naranjal/BITACORA.md` (2026-12-11 y 2026-12-15) y
+  `docs/estaciones/neoguayas-paute/BITACORA.md` (nueva, 2026-12-15).
+
+### 4. Precios programados a una hora del día — **solo analizado, sin código**
+
+Se revisó la cadena del precio (config → caché del POS → `/api/pos/prices` → `unit_price` que manda
+el cliente → `HO=hose@precio` en el preset y precio de consola del Wayne) y se propusieron 3
+opciones; **recomendada**: vigencia en BD (`valid_from timestamptz`, espejo de `product_cost_history`)
++ validación del precio en `POST /api/pos/dispatches` (**409** si cambió, sin sobrescribir) +
+(F2) llevar el precio al surtidor y leer `P00xH1PRICE` para detectar divergencia. Sin spec escrita
+ni código: queda como propuesta para la próxima sesión.
+
+### Pendientes
+
+- Propuestas sin aprobar: **conteo ciego** y **control de sesión/turnos** (secciones siguientes).
+- Precios programados: escribir `docs/PRECIOS_PROGRAMADOS.md` y arrancar F1.
+- Backlog fiscal PAUTE (37 CNT EP, 101 `FAILED`, 23 facturas jun/jul) y Naranjal (`CHECK` con
+  `sri_code` 20 → 21).
+
+---
+
 ## 🆕 TAREA DE DESARROLLO PROPUESTA — Conteo ciego de caja (posición oculta) — 2026-12-10
 
 > **Estado: PROPUESTA. No aprobada, no implementada, sin rama, sin tocar código.**

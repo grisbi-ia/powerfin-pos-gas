@@ -109,6 +109,25 @@ Tarjeta**. No se ofrecen crédito ni cheque salvo decisión explícita.
   crédito (el POS no tiene a quién resolver).
 - El `code` es **inmutable** una vez creado (el admin no lo expone en el update). Los
   códigos `CAJ0000xx` vienen del ERP; `CREDITPU`, `CREDITPR`, `CHECK`, `YALOBOX` son manuales.
+- **Corregir la forma de pago de un despacho ya cobrado** (el despachador cobró con el botón
+  equivocado): `scripts/fix_payment_method.py`. Toca `dispatch_payments` — la única fuente del
+  pago — así que ajusta de una vez la **caja del turno** (`payment_method_id == 1` es efectivo),
+  el cierre, la reimpresión y los reportes. Dry-run por defecto; `--apply` escribe en una
+  transacción y respalda las filas en `~/.powerfin_backups/`; idempotente. `--method-code`
+  acepta el `code` o el `name` (en Naranjal TRANSFERENCIA es `code = 47505445`).
+
+  ```bash
+  cd pos_backend && source venv/bin/activate
+  PGHOST=<ip> PGDATABASE=powerfin_gas PGUSER=<user> PGPASSWORD='…' \
+    python ../scripts/fix_payment_method.py \
+    --sequential 002-201-000000133 --method-code TRANSFERENCIA --reference 63554178
+  # revisar el dry-run (impacto en el efectivo esperado del turno) y repetir con --apply
+  ```
+
+  ⚠️ **No reemite la factura**: si el comprobante ya está autorizado en el SRI, allá queda con la
+  forma de pago original (`<formaPago>01</formaPago>`); cambiarla exige nota de crédito desde el
+  ERP. Ese desfase es el criterio aceptado (2026-12-10 y 2026-12-11, Naranjal). El script avisa
+  fuerte cuando el despacho ya está facturado.
 
 ---
 

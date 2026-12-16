@@ -341,6 +341,13 @@ CROSS JOIN cash_mov cm;
    `America/Guayaquil` (`ticket-datetime.ts`): la tablet puede estar en UTC y
    aun así el ticket imprime la hora local.
 
+7. **Corregir la forma de pago de un despacho COLLECTED** se hace con
+   `scripts/fix_payment_method.py` (dry-run → `--apply`), nunca con SQL a mano:
+   mueve la fila de `dispatch_payments` y con ella el efectivo esperado del turno.
+   Si el turno ya está `CLOSED`, el ticket impreso y el `surplus`/`shortage`
+   guardados **no** cambian. No reemite la factura en el SRI (ver
+   `docs/FORMAS_DE_PAGO.md` §6).
+
 ---
 
 ## 7. Referencia rápida — script listo para usar

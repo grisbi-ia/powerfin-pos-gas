@@ -5,6 +5,45 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-15 — Deploy v0.46.10 → v0.46.11 (fix del ticket de cierre)
+
+**Qué se desplegó** (backend + frontend; `admin` y `fusion` **no** se tocaron, así que el bridge no
+se reinició y el TCP con el Wayne siguió vivo):
+
+| Versión | Cambio |
+|---|---|
+| v0.46.11 | Ticket de cierre de turno: imprime **USUARIO** (`CloseShiftResponse.cashier_name` nuevo), **APERTURA** y **CIERRE** desde `opened_at`/`closed_at` (antes `USUARIO:` y `APERTURA:` salían vacíos y `FECHA`/`HORA` era el momento de imprimir). Horas en `America/Guayaquil`. Cierre y reimpresión arman el payload con **un solo builder** (`shift-close-ticket.ts`); se va el ISO crudo y el `SOBRANTE: $ 0` de la reimpresión. |
+
+**Comando**: `./scripts/estacion.sh naranjal deploy backend frontend --host remote --yes` → **33 s**
+(corte ~1 s backend + ~3 s POS). Alembic no-op (head `c9d0e1f2a3b4` = BD).
+
+**Verificación**: `systemctl is-active` OK · `/health` ok · `openapi.json` y bundle del POS con
+`cashier_name` · `journalctl -u pos-backend` 0 tracebacks + los 3 loops · `md5sum` servidor == local
+en los 5 archivos del fix · proxy del POS → backend responde (401 sin token).
+
+**Pendiente**: `git push` (hecho el 2026-12-15 en el mismo día: `d37af10` + tags `v0.46.10`/`v0.46.11`).
+
+---
+
+## 2026-12-11 — Forma de pago corregida: factura 002-201-000000133 ($178,00)
+
+**Qué se hizo**: el cliente pagó por **transferencia** (ref. `63554178`) y el despachador cobró como
+EFECTIVO. Despacho `#2149` (`OV-20261211171519-514`, turno **33**, abierto) → `dispatch_payments
+#2116`: `payment_method_id 1 → 10` (`47505445 TRANSFERENCIA`, SRI 20) y `reference_code =
+63554178`. Herramienta: `scripts/fix_payment_method.py` (antes `corregir_forma_pago.py`).
+Respaldo: `~/.powerfin_backups/forma_pago_dispatch2149_20261211_183454.csv`.
+
+**Efecto verificado**: transferencias del turno 33 **$325 → $503** (225 + 100 + 178) y efectivo
+esperado **$461,99 → $283,99** (evitó un faltante de $178 al cierre). El turno seguía `OPEN`.
+
+**Nota**: la primera ejecución fue solo dry-run y el cambio quedó sin aplicar hasta que el usuario
+reclamó por el total de transferencias — de ahí sale `scripts/fix_payment_method.py`.
+
+**Desfase fiscal aceptado**: la factura ya estaba `AUTHORIZED` en el SRI con `<formaPago>01</formaPago>`;
+no se reemite ni se abre NC (mismo criterio del 2026-12-10 con `002-201-000000078` y `...081`).
+
+---
+
 ## 2026-12-02 — Deploy v0.43.0 → v0.45.5 y ajustes de impresión
 
 **Qué se desplegó** (backend + frontend + fusion, cada uno verificado con `powerfin-gas status` y
