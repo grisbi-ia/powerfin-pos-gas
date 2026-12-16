@@ -657,12 +657,15 @@ despacho de combustible en curso.
    - `0` despachos en curso (`status IN ('AUTHORIZED','COMPLETED')`)
    - surtidores en `IDLE` (`curl -s http://<servidor>:8090/api/dispensers`)
    - el usuario confirma que **no hay clientes en patio**
-6. Desplegar (rsync + restart; medido **~3 s** totales, **~1 s de corte**):
+6. Desplegar (**medido 2026-12-15**: ~30 s con el `npm run build` del POS; corte **~1 s backend +
+   ~3 s POS**; solo backend ~3-5 s):
 
    ```bash
-   ./scripts/estacion.sh naranjal deploy backend --host remote   # Naranjal (vía vigente)
-   ./scripts/deploy-to-server.sh backend                          # PAUTE
+   ./scripts/estacion.sh naranjal deploy backend frontend --host remote   # Naranjal
+   ./scripts/estacion.sh paute   deploy backend frontend --host remote   # PAUTE (igual desde 2026-12-15)
    ```
+
+   `deploy-to-server.sh` queda como legado; la vía vigente en las dos estaciones es `estacion.sh`.
 
 7. Verificar **sin esperar ventas**: `systemctl is-active pos-backend`, `/health`, 0 tracebacks en
    `journalctl`, `md5sum` servidor vs local y (desde v0.46.7) los tres loops en el journal
@@ -677,8 +680,12 @@ despacho de combustible en curso.
 > migrar; y después de cada `npm run build` devuelve `.svelte-kit`, `build` y `node_modules/.vite`
 > a `app`. Si alguna vez se toca el script, **no quitar esos `chown`**.
 
-> **`sudo` por estación**: Naranjal tiene `app ALL=(ALL) NOPASSWD: ALL`; PAUTE **pide contraseña**,
-> así que allá el deploy lo dispara el humano (`ssh -t app@100.97.47.123 'sudo powerfin-gas deploy-all'`).
+> **`sudo` por estación**: **ambas** tienen `app ALL=(ALL:ALL) NOPASSWD: ALL` en
+> `/etc/sudoers.d/powerfin` y `app` fuera del grupo `sudo` (Naranjal desde siempre; PAUTE desde
+> **2026-12-15**). El deploy se automatiza igual en las dos:
+> `./scripts/estacion.sh <estacion> deploy backend frontend --host remote`.
+> Si alguna vez `sudo -n true` falla, el humano crea el drop-in y valida con `sudo visudo -c`
+> (ver `docs/DEPLOY_QUICK.md` → Trampas conocidas).
 
 > El deploy **no** compila el backend ni instala dependencias. Si cambia `requirements.txt` o
 > `package.json`, hay pasos manuales extra: eso ya **no** es una ventana de segundos y necesita su

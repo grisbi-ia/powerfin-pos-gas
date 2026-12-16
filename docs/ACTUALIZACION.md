@@ -4,7 +4,7 @@
 > Se escribe **una vez por versión**: lo genérico va acá, lo específico de cada
 > estación va en su ficha (`docs/estaciones/<est>/ESTACION.env`) y en su `BITACORA.md`.
 >
-> Última actualización: **2026-12-08** (v0.46.8)
+> Última actualización: **2026-12-15** (v0.46.11)
 
 ---
 
@@ -12,8 +12,12 @@
 
 | Estación | Versión en ejecución | CLI `powerfin-gas` | Notas |
 |---|---|---|---|
-| **NEOGUAYAS NARANJAL** (`100.100.51.22`) | **`v0.46.7`** | `v0.46.8` | `app ALL=(ALL) NOPASSWD: ALL` · POS con `npm run dev` |
-| **NEOGUAYAS PAUTE** (`100.97.47.123`) | **`v0.46.7`** | `v0.46.8` | **actualizada el 2026-12-08** desde `v0.40.10` · `sudo` **pide contraseña** · Python **3.13** |
+| **NEOGUAYAS NARANJAL** (`100.100.51.22`) | **`v0.46.11`** | `v0.46.8` | `app ALL=(ALL) NOPASSWD: ALL` · POS con `npm run dev` |
+| **NEOGUAYAS PAUTE** (`100.97.47.123`) | **`v0.46.11`** | `v0.46.8` | `app ALL=(ALL) NOPASSWD: ALL` (desde **2026-12-15**) · Python **3.13** · POS con `npm run dev` |
+
+> Ambas actualizadas a `v0.46.11` el **2026-12-15** (fix del ticket de cierre de turno).
+> Desde esa fecha `sudo` **no** pide contraseña en ninguna de las dos ⇒ el deploy es automatizable
+> con `estacion.sh` en las dos.
 
 > La sección «PAUTE — ventana de actualización v0.40.10 → v0.46.x» que vivía acá **ya se ejecutó**
 > (2026-12-08) y se reemplazó por *Lo aprendido actualizando PAUTE*, abajo. Si aparece una estación
@@ -47,10 +51,10 @@ git diff --stat <tag-viejo>..<tag-nuevo> -- pos_backend/app pos_backend/alembic 
 | 0 | Tests en verde **antes** de etiquetar | `cd pos_backend && pytest` · `cd pos && npm run test && npm run check` |
 | 1 | Leer qué cambia y si toca esquema o Java | el `git diff --stat` de arriba |
 | 2 | Conectividad al servidor | `ssh -o BatchMode=yes app@<IP> 'hostname'` |
-| 3 | **¿`sudo` sin contraseña?** | `ssh app@<IP> 'sudo -n true'` — si falla, el deploy lo dispara el humano |
+| 3 | **¿`sudo` sin contraseña?** | `ssh app@<IP> 'sudo -n true'` — hoy ambas estaciones responden OK; si falla, crear `/etc/sudoers.d/powerfin` con `app ALL=(ALL:ALL) NOPASSWD: ALL` y validar con `sudo visudo -c` |
 | 4 | Respaldo de la BD | en el servidor: `sudo powerfin-gas backup-db` |
 | 4b | **Datos que bloquean la facturación** (`tax_type_id` = IVA 15 % y productos por contrato) | ver abajo |
-| 5 | Subir al pre-deploy | `./scripts/estacion.sh <est> deploy [componentes]` (o `deploy-to-server.sh <comp>` en PAUTE) |
+| 5 | Subir al pre-deploy | `./scripts/estacion.sh <est> deploy [componentes] --host remote` (sirve igual en las dos estaciones) |
 | 6 | Aplicar y reiniciar | el mismo comando hace `powerfin-gas deploy-<comp>` |
 | 7 | Verificar | `powerfin-gas status` + una operación real (abajo) |
 | 8 | Anotar en la bitácora de la estación | qué versión, qué se verificó, qué quedó pendiente |
@@ -92,7 +96,7 @@ la convención es que los `amount` **sumen** el cupo del contrato — es un repa
 | Tema | Qué pasó | Cómo se resuelve |
 |---|---|---|
 | **Acceso SSH** | La llave de desarrollo no estaba autorizada (`Permission denied (publickey,password)`). | `ssh-copy-id -i ~/.ssh/id_ed25519.pub app@100.97.47.123`. Verificar después con `BatchMode=yes`. |
-| **`sudo`** | Existe pero **pide contraseña** (Naranjal tiene `NOPASSWD: ALL`). | El humano ejecuta `ssh -t app@<IP> 'sudo powerfin-gas deploy-all'`. Alternativa permanente: `app ALL=(ALL) NOPASSWD: /usr/local/bin/powerfin-gas`. |
+| **`sudo`** | En 2026-12-08 existía pero **pedía contraseña** (Naranjal ya tenía `NOPASSWD: ALL`) y el deploy lo tenía que disparar el humano. | **Resuelto el 2026-12-15**: `/etc/sudoers.d/powerfin` con `app ALL=(ALL:ALL) NOPASSWD: ALL` (0440, `root:root`, validado con `sudo visudo -c`) y `sudo gpasswd -d app sudo`. Hoy PAUTE se despliega igual que Naranjal con `estacion.sh`. |
 | **`psycopg2`** | Ya estaba (2.9.12). Es obligatorio: Alembic usa el driver sync. | `cmd_migrate_db` aborta con un mensaje claro si falta. |
 | **Dependencias de Node** | `pos/package.json` y `admin/package.json` **no** cambiaron en el salto → no hizo falta `npm install`. | Siempre comparar con `git diff <tag-viejo>..<tag-nuevo> -- */package.json`. |
 | **Variables de entorno** | `app/config.py` **no** cambió → ninguna variable nueva. | Comparar `config.py` antes de la ventana. |
@@ -139,7 +143,7 @@ for d in backend pos admin fusion-bridge; do
 ```bash
 # En desarrollo: pararse en el tag bueno y volver a subir ese componente
 git checkout <tag-anterior>
-./scripts/estacion.sh <est> deploy backend --host remote --yes   # o deploy-to-server.sh backend
+./scripts/estacion.sh <est> deploy backend --host remote --yes   # <est> = naranjal | paute
 # En el servidor, si la migración hay que deshacerla:
 cd /opt/powerfin/pos/backend && sudo venv/bin/alembic downgrade <revision-anterior>
 ```

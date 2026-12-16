@@ -6,8 +6,12 @@
 >
 > | Estación | REMOTE (Tailscale) | LOCAL (LAN de la estación) | Vía vigente |
 > |---|---|---|---|
-> | **NEOGUAYAS PAUTE** | `100.97.47.123` | `192.168.1.25` | `./scripts/deploy-to-server.sh` *(migrar a `estacion.sh`)* |
+> | **NEOGUAYAS PAUTE** | `100.97.47.123` | `192.168.1.25` | **`./scripts/estacion.sh paute`** (desde 2026-12-15) |
 > | **NEOGUAYAS NARANJAL** | `100.100.51.22` | `192.168.0.25` | **`./scripts/estacion.sh naranjal`** |
+>
+> **2026-12-15**: ambas estaciones tienen `app` con `sudo` sin contraseña y el mismo `powerfin-gas`,
+> así que **`estacion.sh` sirve igual en las dos**; `deploy-to-server.sh` queda como legado (los
+> ejemplos de abajo que lo usan siguen funcionando).
 >
 > El resto de este documento usa las IPs de PAUTE. Para Naranjal cambian **solo el script y la
 > IP**; el flujo de 2 etapas y los targets son idénticos:
@@ -186,8 +190,8 @@ ssh app@<IP> 'sudo powerfin-gas backup-db'
 # 2. En desarrollo: pararse en el tag bueno y volver a desplegar el componente
 cd ~/grisbiapps/powerfin_pos_gas
 git checkout v0.46.6                      # el último tag que funcionaba
-./scripts/estacion.sh naranjal deploy backend --host remote --yes
-# PAUTE: ./scripts/deploy-to-server.sh backend && (en el servidor) powerfin-gas deploy-backend
+./scripts/estacion.sh naranjal deploy backend frontend --host remote --yes
+# PAUTE: ./scripts/estacion.sh paute deploy backend frontend --host remote --yes
 
 # 3. Volver a main
 git checkout main
@@ -218,7 +222,7 @@ El tiempo “de ventana” no lo pone el deploy sino la **verificación**: mirar
 |---|---|---|
 | **`alembic` como root deja `__pycache__` de root** | El servicio **no arranca**: `ExecStartPre=... status=1/FAILURE` y `rm: cannot remove ... Permission denied`. La BD queda migrada pero la app caída (nos pasó en PAUTE el 2026-12-08). | Desde **v0.46.8** el script hace `chown -R app:app` + limpia `__pycache__` después de migrar. Reparación manual: `sudo chown -R app:app /opt/powerfin/pos/backend && sudo find /opt/powerfin/pos/backend -name '__pycache__' -type d -prune -exec rm -rf {} + && sudo systemctl restart pos-backend` |
 | **`npm run build` como root** | El dev server falla con `EACCES` al siguiente arranque. | Desde **v0.46.8** el script hace `chown` de `.svelte-kit`, `build` y `node_modules/.vite` **después** del build. |
-| **`sudo` pide contraseña** | `sudo powerfin-gas …` no corre en un SSH no interactivo. | Naranjal tiene `NOPASSWD: ALL`. En **PAUTE pide contraseña**: el humano ejecuta `ssh -t app@100.97.47.123 'sudo powerfin-gas deploy-all'`. |
+| **`sudo` pide contraseña** | `sudo powerfin-gas …` no corre en un SSH no interactivo. | Desde **2026-12-15** ambas estaciones tienen `app ALL=(ALL:ALL) NOPASSWD: ALL` (`/etc/sudoers.d/powerfin`, 0440) y `app` fuera del grupo `sudo`. Si vuelve a pedirla: crear el drop-in, validar con `sudo visudo -c` y verificar con `ssh app@<IP> 'sudo -n true'`. |
 | **CLI desactualizado en el servidor** | `deploy-*` no conoce los fixes nuevos. | `scp scripts/powerfin-gas app@<IP>:/usr/local/bin/` (Naranjal: el binario es symlink a `/home/app/bin/powerfin-gas`). |
 | **El POS corre `npm run dev`** (ambas estaciones) | — | El `npm run build` del deploy es inocuo y el restart es de segundos. |
 Con el fix de logging (v0.46.7) los loops de fondo escriben en el journal, así que se verifica en
