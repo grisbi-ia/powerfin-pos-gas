@@ -5,6 +5,27 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-16 — deploy `v0.46.13` (solo fusion-bridge) + llave SSH `NEOGUAYAS_PAUTE`
+
+- **Llave SSH**: la anterior (`~/.ssh/id_ed25519`) se perdió en la reorganización del 16-dic. Se creó
+  `~/.ssh/NEOGUAYAS_PAUTE` (`powerfin-neoguayas-paute-deploy`) + alias `neoguayas-paute` en
+  `~/.ssh/config`; instalada con `ssh-copy-id`. Verificado con `BatchMode=yes` y
+  `estacion.sh paute check`.
+- **Pre-chequeo**: 0 despachos en curso (`AUTHORIZED`/`COMPLETED`), 8 surtidores `IDLE`,
+  `fusionConnected:true`, último despacho 21:47:33 (COLLECTED). Sin archivo
+  `/var/lib/powerfin/pos/receipt-template.txt` (usaba plantilla embebida).
+- **Deploy**: `./scripts/estacion.sh paute deploy fusion --host remote --yes` (~22:01 hora
+  servidor). Solo fusion-bridge; backend/frontend/admin sin cambios. Reinicio en 0,44 s y reconexión
+  TCP al Synergy OK.
+- **Verificación**: `fusion-bridge` y `pos-backend` activos · `/health` UP con
+  `fusionConnected:true` · 8 surtidores `IDLE` · `GET /api/print/template` con **0** ocurrencias de
+  `BOLD` · `journalctl` sin errores (`Using default receipt template`) · `md5sum` de
+  `quarkus-run.jar` y `app/fusion-bridge-0.1.0-SNAPSHOT.jar` idéntico servidor == local.
+- **Efecto**: todos los tickets (despacho, caja, cierre de turno y prueba) se imprimen en peso
+  normal, sin `ESC E 1` ni `ESC !` con negrita; `===` ya no activa negrita.
+
+---
+
 ## 2026-12-15 — `sudo` sin contraseña + deploy v0.46.7 → v0.46.11 + limpieza de `pos/src`
 
 ### 1. `app` con `sudo` sin contraseña (lo ejecutó el humano, una vez, con la contraseña de `app`)
