@@ -87,6 +87,31 @@ respuesta. No es una falla del equipo — bajar el bridge para diagnosticar.
 ⚠️ **Sin suscripción no hay eventos.** Para ver cambios de estado hay que enviar
 `SUBSCRIBE|ALL` al conectar (`preset_test.py` ya lo hace).
 
+## SSH al servidor
+
+Desde la laptop de desarrollo se entra con el alias `neoguayas-naranjal` o por IP (el bloque
+`Host neoguayas-naranjal 100.100.51.22` de `~/.ssh/config` fija `User app` y la llave):
+
+```bash
+ssh neoguayas-naranjal       # alias → 100.100.51.22 por Tailscale (recomendado)
+ssh app@100.100.51.22        # equivalente por Tailscale
+ssh app@192.168.0.25         # LAN (solo dentro de la sucursal / oficina)
+```
+
+**Llave (desde 2026-12-16):** `~/.ssh/NEOGUAYAS_NARANJAL` (comentario
+`powerfin-neoguayas-naranjal-deploy`), pública `~/.ssh/NEOGUAYAS_NARANJAL.pub` autorizada en
+`~/.ssh/authorized_keys` de `app`. Desde desarrollo, Naranjal se alcanza por Tailscale
+(`--host remote`); la LAN `192.168.0.0/24` no se rutea por el tailnet.
+
+Si alguna vez hay que reinstalar la pública (pide la contraseña de `app`):
+
+```bash
+ssh-copy-id -i ~/.ssh/NEOGUAYAS_NARANJAL.pub app@100.100.51.22
+ssh -o BatchMode=yes app@100.100.51.22 true   # verificar sin contraseña
+```
+
+---
+
 ## Firewall del servidor (`192.168.0.25`) — modelo vigente desde 2026-12-01
 
 **El perímetro es la LAN.** `ufw` decide *quién llega a nginx*; nginx decide el resto (ya tiene

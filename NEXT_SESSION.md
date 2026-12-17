@@ -1104,9 +1104,11 @@ RES_GENERIC_ERROR … SSF_TRANS_ERR_CLSTOP_NOT_STOPPED` del log son **ruido pree
       Revisar qué camino dispara el `CLEAR_STOP` sin `STOP` previo.
 - [ ] **Conexiones SSE por cliente**: considerar exponer `activeStreams` en `/health` para
       detectar acumulación antes de que llene el heap (hoy solo se ve en `jcmd`).
-- [ ] **`~/.ssh/id_rsa` de la máquina de desarrollo está corrupto** (96 bytes, contiene una
-      línea `ssh-ed25519` pegada). El acceso a producción solo funciona por contraseña; el
-      script de deploy usa `scp`/`ssh` con clave y por eso falla desde dev.
+- [x] **`~/.ssh/id_rsa` de la máquina de desarrollo está corrupto** (96 bytes, contiene una
+      línea `ssh-ed25519` pegada). **Resuelto 2026-12-16**: se crearon llaves por estación con
+      nombre descriptivo (`~/.ssh/NEOGUAYAS_PAUTE` y `~/.ssh/NEOGUAYAS_NARANJAL`) + alias
+      `neoguayas-paute` / `neoguayas-naranjal` en `~/.ssh/config`; ambas autorizadas y
+      verificadas con `BatchMode=yes`. `id_rsa` corrupto se ignora. Ver `docs/DEPLOY_QUICK.md`.
 
 ---
 

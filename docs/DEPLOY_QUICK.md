@@ -29,6 +29,19 @@
 > `docs/estaciones/README.md`): la configuración sale de
 > `docs/estaciones/<estacion>/ESTACION.env`, no de editar el servidor ni de clonar scripts.
 > `deploy-to-naranjal.sh` quedó como envoltorio deprecado.
+>
+> **SSH (desde 2026-12-16)** — cada estación tiene su propia llave con nombre descriptivo en la
+> máquina de desarrollo (ya configurada en `~/.ssh/config`):
+>
+> | Estación | Alias SSH | Llave privada | Host Tailscale |
+> |---|---|---|---|
+> | PAUTE | `ssh neoguayas-paute` | `~/.ssh/NEOGUAYAS_PAUTE` | `100.97.47.123` |
+> | NARANJAL | `ssh neoguayas-naranjal` | `~/.ssh/NEOGUAYAS_NARANJAL` | `100.100.51.22` |
+>
+> `ssh app@<IP>` sigue funcionando (el `Host <IP>` de `~/.ssh/config` aplica la llave). Si el
+> servidor rechaza la llave (`Permission denied (publickey,password)`), reinstalar la pública con
+> `ssh-copy-id -i ~/.ssh/<LLAVE>.pub app@<IP>` y verificar con `BatchMode=yes`. No usar
+> `~/.ssh/id_rsa` (está corrupto).
 
 ## ¿Qué componentes se suben y quién compila?
 
@@ -103,11 +116,13 @@ Nunca subas:
 ### Etapa 2 — Desde el servidor (aplicar cambios)
 
 ```bash
-# Desde fuera de la oficina (Tailscale)
-ssh app@100.97.47.123
+# Desde fuera de la oficina (Tailscale; el alias ya trae User + llave)
+ssh neoguayas-paute            # PAUTE
+ssh neoguayas-naranjal         # NARANJAL
 
-# En la oficina, si Tailscale está caído (LAN directa)
-ssh app@192.168.1.25
+# En la estación, si Tailscale está caído (LAN directa)
+ssh app@192.168.1.25           # PAUTE
+ssh app@192.168.0.25           # NARANJAL
 
 powerfin-gas pending       # ver qué archivos llegaron
 powerfin-gas deploy-all    # copiar a /opt/powerfin/pos/ y reiniciar
@@ -222,6 +237,7 @@ El tiempo “de ventana” no lo pone el deploy sino la **verificación**: mirar
 |---|---|---|
 | **`alembic` como root deja `__pycache__` de root** | El servicio **no arranca**: `ExecStartPre=... status=1/FAILURE` y `rm: cannot remove ... Permission denied`. La BD queda migrada pero la app caída (nos pasó en PAUTE el 2026-12-08). | Desde **v0.46.8** el script hace `chown -R app:app` + limpia `__pycache__` después de migrar. Reparación manual: `sudo chown -R app:app /opt/powerfin/pos/backend && sudo find /opt/powerfin/pos/backend -name '__pycache__' -type d -prune -exec rm -rf {} + && sudo systemctl restart pos-backend` |
 | **`npm run build` como root** | El dev server falla con `EACCES` al siguiente arranque. | Desde **v0.46.8** el script hace `chown` de `.svelte-kit`, `build` y `node_modules/.vite` **después** del build. |
+| **`Permission denied (publickey,password)` / `id_rsa: error in libcrypto`** | El SSH intenta la llave corrupta o falta la pública en el servidor. | Cada estación tiene su llave: `~/.ssh/NEOGUAYAS_PAUTE` y `~/.ssh/NEOGUAYAS_NARANJAL` (alias `neoguayas-paute` / `neoguayas-naranjal`). Reinstalar la pública: `ssh-copy-id -i ~/.ssh/NEOGUAYAS_PAUTE.pub app@100.97.47.123` (o `..._NARANJAL.pub app@100.100.51.22`). Verificar con `ssh -o BatchMode=yes <alias> true`. |
 | **`sudo` pide contraseña** | `sudo powerfin-gas …` no corre en un SSH no interactivo. | Desde **2026-12-15** ambas estaciones tienen `app ALL=(ALL:ALL) NOPASSWD: ALL` (`/etc/sudoers.d/powerfin`, 0440) y `app` fuera del grupo `sudo`. Si vuelve a pedirla: crear el drop-in, validar con `sudo visudo -c` y verificar con `ssh app@<IP> 'sudo -n true'`. |
 | **CLI desactualizado en el servidor** | `deploy-*` no conoce los fixes nuevos. | `scp scripts/powerfin-gas app@<IP>:/usr/local/bin/` (Naranjal: el binario es symlink a `/home/app/bin/powerfin-gas`). |
 | **El POS corre `npm run dev`** (ambas estaciones) | — | El `npm run build` del deploy es inocuo y el restart es de segundos. |

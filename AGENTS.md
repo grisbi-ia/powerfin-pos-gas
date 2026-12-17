@@ -695,6 +695,13 @@ despacho de combustible en curso.
 > Si alguna vez `sudo -n true` falla, el humano crea el drop-in y valida con `sudo visudo -c`
 > (ver `docs/DEPLOY_QUICK.md` → Trampas conocidas).
 
+> **SSH por estación (desde 2026-12-16)**: cada servidor tiene su propia llave en la máquina de
+> desarrollo, con nombre descriptivo y alias en `~/.ssh/config`:
+> `ssh neoguayas-paute` → `~/.ssh/NEOGUAYAS_PAUTE` (`100.97.47.123`);
+> `ssh neoguayas-naranjal` → `~/.ssh/NEOGUAYAS_NARANJAL` (`100.100.51.22`).
+> No usar `~/.ssh/id_rsa` (corrupto). Si falla la autenticación:
+> `ssh-copy-id -i ~/.ssh/<LLAVE_ESTACION>.pub app@<IP>` y verificar con `ssh -o BatchMode=yes <alias> true`.
+
 > El deploy **no** compila el backend ni instala dependencias. Si cambia `requirements.txt` o
 > `package.json`, hay pasos manuales extra: eso ya **no** es una ventana de segundos y necesita su
 > propia autorización.

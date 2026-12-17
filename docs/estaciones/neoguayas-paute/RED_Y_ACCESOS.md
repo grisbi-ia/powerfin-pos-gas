@@ -64,16 +64,27 @@ Usuario `agent_llm`: lectura **y** escritura. Es producción — validar todo `U
 
 ### SSH al servidor
 
+Desde la laptop de desarrollo se entra con el alias `neoguayas-paute` o por IP (el bloque
+`Host neoguayas-paute 100.97.47.123` de `~/.ssh/config` fija `User app` y la llave):
+
 ```bash
-ssh app@100.97.47.123        # por Tailscale
+ssh neoguayas-paute          # alias → 100.97.47.123 por Tailscale (recomendado)
+ssh app@100.97.47.123        # equivalente por Tailscale
 ssh app@192.168.1.25         # LAN (solo en la oficina)
 ```
 
-⚠️ **2026-11-25: desde la laptop de desarrollo NO se pudo entrar** — el agente SSH no tiene
-identidades y `~/.ssh/id_rsa` está corrupto (`error in libcrypto`), `~/.ssh/id_ed25519` fue
-rechazada. El script de deploy (`scripts/deploy-to-server.sh`) depende de `ssh` con credencial
-implícita: **hoy el deploy no se puede correr desde esa laptop** hasta arreglar la llave o
-cargar la identidad en el agente.
+**Llave (desde 2026-12-16):** `~/.ssh/NEOGUAYAS_PAUTE` (comentario
+`powerfin-neoguayas-paute-deploy`), pública `~/.ssh/NEOGUAYAS_PAUTE.pub` autorizada en
+`~/.ssh/authorized_keys` de `app`. Sustituye a la vieja `~/.ssh/id_ed25519` (perdida en la
+reorganización de llaves del 16-dic). `~/.ssh/id_rsa` sigue corrupto (`error in libcrypto`) y
+no se usa.
+
+Si alguna vez hay que reinstalar la pública (pide la contraseña de `app`):
+
+```bash
+ssh-copy-id -i ~/.ssh/NEOGUAYAS_PAUTE.pub app@100.97.47.123
+ssh -o BatchMode=yes app@100.97.47.123 true   # verificar sin contraseña
+```
 
 ### Servicios HTTP
 

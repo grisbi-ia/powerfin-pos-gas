@@ -95,7 +95,7 @@ la convención es que los `amount` **sumen** el cupo del contrato — es un repa
 
 | Tema | Qué pasó | Cómo se resuelve |
 |---|---|---|
-| **Acceso SSH** | La llave de desarrollo no estaba autorizada (`Permission denied (publickey,password)`). | `ssh-copy-id -i ~/.ssh/id_ed25519.pub app@100.97.47.123`. Verificar después con `BatchMode=yes`. |
+| **Acceso SSH** | La llave de desarrollo no estaba autorizada (`Permission denied (publickey,password)`). | Cada estación tiene su llave desde 2026-12-16: `~/.ssh/NEOGUAYAS_PAUTE` (alias `neoguayas-paute` → `100.97.47.123`) y `~/.ssh/NEOGUAYAS_NARANJAL` (alias `neoguayas-naranjal` → `100.100.51.22`), ya declaradas en `~/.ssh/config`. Reinstalar pública: `ssh-copy-id -i ~/.ssh/NEOGUAYAS_PAUTE.pub app@100.97.47.123` (o la de Naranjal). Verificar con `ssh -o BatchMode=yes <alias> true`. |
 | **`sudo`** | En 2026-12-08 existía pero **pedía contraseña** (Naranjal ya tenía `NOPASSWD: ALL`) y el deploy lo tenía que disparar el humano. | **Resuelto el 2026-12-15**: `/etc/sudoers.d/powerfin` con `app ALL=(ALL:ALL) NOPASSWD: ALL` (0440, `root:root`, validado con `sudo visudo -c`) y `sudo gpasswd -d app sudo`. Hoy PAUTE se despliega igual que Naranjal con `estacion.sh`. |
 | **`psycopg2`** | Ya estaba (2.9.12). Es obligatorio: Alembic usa el driver sync. | `cmd_migrate_db` aborta con un mensaje claro si falta. |
 | **Dependencias de Node** | `pos/package.json` y `admin/package.json` **no** cambiaron en el salto → no hizo falta `npm install`. | Siempre comparar con `git diff <tag-viejo>..<tag-nuevo> -- */package.json`. |
@@ -162,7 +162,7 @@ Las migraciones de este proyecto son aditivas (ampliar `varchar`, agregar column
 |---|---|---|---|---|
 
 ### Prerrequisitos
-- [ ] SSH con llave (`BatchMode=yes`) y `sudo -n` (o el humano presente)
+- [ ] SSH con llave (`BatchMode=yes`, usando la llave `NEOGUAYAS_*` de la estación) y `sudo -n` (o el humano presente)
 - [ ] `psycopg2` en el venv · `package.json` y `config.py` sin cambios (o pasos extra)
 - [ ] Datos del Paso 4b verificados
 
