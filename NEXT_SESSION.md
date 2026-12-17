@@ -47,7 +47,7 @@ opciones; **recomendada**: vigencia en BD (`valid_from timestamptz`, espejo de `
 (F2) llevar el precio al surtidor y leer `P00xH1PRICE` para detectar divergencia. Sin spec escrita
 ni código: queda como propuesta para la próxima sesión.
 
-### 5. Tickets sin negrita (v0.46.13) — **desplegado en PAUTE**, pendiente Naranjal
+### 5. Tickets sin negrita (v0.46.13) — **desplegado en PAUTE y NARANJAL**
 
 Todos los tickets (despacho, movimiento de caja, cierre de turno y prueba de impresora) se
 imprimen en peso normal: se eliminaron `BOLD_ON`/`BOLD_OFF` (`ESC E 1/0`) de `TemplateRenderer` y
@@ -55,8 +55,9 @@ imprimen en peso normal: se eliminaron `BOLD_ON`/`BOLD_OFF` (`ESC E 1/0`) de `Te
 tags `[BOLD]` de plantillas antiguas se siguen descartando (no se imprimen). Tests bridge **91**.
 **PAUTE desplegado 2026-12-16 22:01** (solo fusion-bridge, `md5sum` OK, plantilla con 0 `BOLD`,
 8 surtidores IDLE, `fusionConnected:true`). En PAUTE no existía archivo de plantilla en disco.
-Naranjal: pendiente de deploy (revisar si tiene `/var/lib/powerfin/pos/receipt-template.txt`).
-SSH PAUTE: nueva llave `~/.ssh/NEOGUAYAS_PAUTE` + alias `neoguayas-paute`.
+**NARANJAL desplegado 2026-12-16 22:05:58** (solo fusion-bridge, `md5sum` OK, plantilla con 0
+`BOLD`, 6 surtidores IDLE, `fusionConnected:true`; tampoco tenía archivo de plantilla en disco).
+SSH: nuevas llaves `~/.ssh/NEOGUAYAS_PAUTE` y `~/.ssh/NEOGUAYAS_NARANJAL` (+ alias en `~/.ssh/config`).
 
 ### Pendientes
 

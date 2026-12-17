@@ -5,6 +5,27 @@ Cada entrada dice **qué se hizo**, **cómo se verificó** y **qué quedó pendi
 
 ---
 
+## 2026-12-16 — deploy `v0.46.13` (solo fusion-bridge) + llave SSH `NEOGUAYAS_NARANJAL`
+
+- **Llave SSH**: se creó `~/.ssh/NEOGUAYAS_NARANJAL` (`powerfin-neoguayas-naranjal-deploy`) +
+  alias `neoguayas-naranjal` en `~/.ssh/config`; instalada con `ssh-copy-id`. Verificado con
+  `BatchMode=yes` y `estacion.sh naranjal check --host remote`.
+- **Pre-chequeo**: 0 despachos en curso (`AUTHORIZED`/`COMPLETED`), 6 surtidores `IDLE`,
+  `fusionConnected:true`, último despacho 19:21:12 (COLLECTED), turno #55 abierto. Sin archivo
+  `/var/lib/powerfin/pos/receipt-template.txt` (usaba plantilla embebida).
+- **Deploy**: archivos subidos a `/home/app/powerfin-deploy/fusion` y aplicados con
+  `sudo powerfin-gas deploy-fusion` a las 22:05:58 (solo fusion-bridge; backend/frontend/admin sin
+  cambios). Arranque en 0,535 s; reconexión TCP al Synergy `192.168.0.20:3011` OK.
+- **Verificación**: `fusion-bridge` y `pos-backend` activos · `/health` UP con
+  `fusionConnected:true` · 6 surtidores `IDLE` · `GET /api/print/template` con **0** ocurrencias de
+  `BOLD` · `journalctl` sin errores (`Using default receipt template`) · `md5sum` de
+  `quarkus-run.jar` y `app/fusion-bridge-0.1.0-SNAPSHOT.jar` idéntico servidor == local.
+- **Efecto**: todos los tickets (despacho, caja, cierre de turno y prueba) se imprimen en peso
+  normal, sin `ESC E 1` ni `ESC !` con negrita; `===` ya no activa negrita. Ambas estaciones
+  (PAUTE y NARANJAL) quedan en `v0.46.13`.
+
+---
+
 ## 2026-12-15 — Deploy v0.46.10 → v0.46.11 (fix del ticket de cierre)
 
 **Qué se desplegó** (backend + frontend; `admin` y `fusion` **no** se tocaron, así que el bridge no
