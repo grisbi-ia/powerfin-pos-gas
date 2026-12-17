@@ -604,7 +604,9 @@ No debe imprimir: MANGUERA, PRODUCTO (grado), galones, SUBSIDIO, PRECIO SIN SUBS
 - El renderer **descarta líneas en blanco** (`if (line.isBlank()) continue`): el aire se hace con
   `[FEED n]` (`TemplateRenderer.java:238`), no con `\n\n`.
 - **Cada etiqueta de cierre `{/xxx}` va sola en su línea** (dos bugs ya causados por esto).
-- Separadores `---` / `===`; `[BOLD]`, `[CENTER]`, `{{DOT:label:value}}`.
+- Separadores `---` / `===`; `[CENTER]`, `{{DOT:label:value}}`. Ambos separadores salen
+  como línea de guiones. **Ningún ticket usa negrita**: `[BOLD]` se sigue aceptando en
+  plantillas antiguas (archivo en disco / API) pero solo se descarta, sin emitir `ESC E 1`.
 - Columnas: los separadores usan `COLUMNS = 50` pero `formatDottedLine` usa 48 → para ítems usar 48.
 - Verificación sin papel: `POST /api/print` con `"preview": true` devuelve el texto renderizado →
   tests junit que afirman ítems, IVA y total.

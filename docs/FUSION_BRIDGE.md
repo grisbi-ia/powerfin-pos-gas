@@ -521,6 +521,11 @@ public class DispatchService {
 
 ## Módulo de impresión
 
+> **Estado actual (v0.46.13):** el código de abajo es el diseño original. Hoy los tickets se
+> renderizan en `print/TemplateRenderer.java` (plantilla de texto + directivas) y se imprimen
+> **sin negrita**: no se emite `ESC E 1` ni `ESC !` con el bit de negrita, y el separador `===`
+> ya no cambia el peso de la tipografía. Los tags `[BOLD]` de plantillas guardadas se descartan.
+
 ### PrinterConfig.java
 
 ```java

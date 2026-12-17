@@ -54,12 +54,69 @@ class ReceiptTemplateTest {
     }
 
     @Test
-    void render_includesBoldCommands() {
+    void render_neverSendsBoldCommands() {
         byte[] receipt = renderer.render(minimalData());
+        String text = printedText(receipt);
 
-        // Bold ON: ESC E 1
-        boolean hasBold = containsSequence(receipt, new byte[] { 0x1B, 'E', 1 });
-        assertTrue(hasBold, "Receipt must contain bold ON for TOTAL line");
+        assertFalse(containsSequence(receipt, new byte[] { 0x1B, 'E', 1 }),
+                "Tickets must print in normal weight: no ESC E 1");
+        assertFalse(containsSequence(receipt, new byte[] { 0x1B, '!' }),
+                "Tickets must not use ESC ! (bit 3 is bold)");
+        assertTrue(text.contains("TOTAL:  $10.00"), text);
+        assertFalse(text.contains("[BOLD]"), "Template tags must never be printed");
+    }
+
+    @Test
+    void cashMovementAndShiftCloseNeverSendBoldCommands() {
+        ReceiptBuilder.CashMovementData cash = new ReceiptBuilder.CashMovementData();
+        cash.locationName = "TEST";
+        cash.movementType = "INGRESO";
+        cash.amount = "10.00";
+        cash.date = "02/12/2026";
+        cash.time = "10:00";
+
+        byte[] cashReceipt = renderer.renderCashMovement(cash);
+        assertFalse(containsSequence(cashReceipt, new byte[] { 0x1B, 'E', 1 }),
+                "Cash movement ticket must not turn bold on");
+        assertFalse(containsSequence(cashReceipt, new byte[] { 0x1B, '!' }));
+        assertTrue(printedText(cashReceipt).contains("TOTAL:  $10.00"));
+
+        ReceiptBuilder.ShiftCloseData close = new ReceiptBuilder.ShiftCloseData();
+        close.locationName = "TEST";
+        close.shiftId = "1";
+        close.userName = "cajero";
+        close.closedAt = "02/12/2026 16:00";
+        close.totalSales = "25.00";
+
+        byte[] closeReceipt = renderer.renderShiftClose(close);
+        assertFalse(containsSequence(closeReceipt, new byte[] { 0x1B, 'E', 1 }),
+                "Shift close ticket must not turn bold on");
+        assertFalse(containsSequence(closeReceipt, new byte[] { 0x1B, '!' }));
+        assertTrue(printedText(closeReceipt).contains("CIERRE DE TURNO"));
+        assertTrue(printedText(closeReceipt).contains("TOTAL VENTAS DEL TURNO: $ 25.00"));
+    }
+
+    @Test
+    void render_stripsBoldTagsFromLegacyTemplateWithoutStyling() {
+        // Templates saved on disk (or edited via API) may still carry [BOLD].
+        // The tags must be stripped, never printed, and must not turn bold on.
+        String legacy = "[CENTER][BOLD]MI GASOLINERA[/BOLD][/CENTER]\n" +
+                "[BOLD]TOTAL: $ {{amount}}[/BOLD]\n[CUT]";
+        try {
+            renderer.saveTemplate(legacy);
+        } catch (IOException e) {
+            fail(e);
+        }
+
+        byte[] receipt = renderer.render(minimalData());
+        String text = printedText(receipt);
+
+        assertTrue(text.contains("MI GASOLINERA"), text);
+        assertTrue(text.contains("TOTAL: $ 10.00"), text);
+        assertFalse(text.contains("[BOLD]"), "[BOLD] must never reach the paper");
+        assertFalse(text.contains("[/BOLD]"), "[/BOLD] must never reach the paper");
+        assertFalse(containsSequence(receipt, new byte[] { 0x1B, 'E', 1 }));
+        assertFalse(containsSequence(receipt, new byte[] { 0x1B, '!' }));
     }
 
     @Test

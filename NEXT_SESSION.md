@@ -47,6 +47,15 @@ opciones; **recomendada**: vigencia en BD (`valid_from timestamptz`, espejo de `
 (F2) llevar el precio al surtidor y leer `P00xH1PRICE` para detectar divergencia. Sin spec escrita
 ni código: queda como propuesta para la próxima sesión.
 
+### 5. Tickets sin negrita (v0.46.13) — código listo, **pendiente de deploy**
+
+Todos los tickets (despacho, movimiento de caja, cierre de turno y prueba de impresora) se
+imprimen en peso normal: se eliminaron `BOLD_ON`/`BOLD_OFF` (`ESC E 1/0`) de `TemplateRenderer` y
+`ESC ! 0x08` de `PrintResource.buildTestTicket`, y el separador `===` ya no activa negrita. Los
+tags `[BOLD]` de plantillas antiguas se siguen descartando (no se imprimen). Tests bridge **91**.
+Ojo en producción: `/var/lib/powerfin/pos/receipt-template.txt` puede tener tags `[BOLD]`
+(inofensivos), pero conviene revisarlo/limpiarlo con `GET/PUT /api/print/template` al desplegar.
+
 ### Pendientes
 
 - Propuestas sin aprobar: **conteo ciego** y **control de sesión/turnos** (secciones siguientes).

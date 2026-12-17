@@ -25,8 +25,6 @@ public class TemplateRenderer {
     // ── ESC/POS commands ──────────────────────────────────
     private static final byte ESC = 0x1B;
     private static final byte GS  = 0x1D;
-    private static final byte[] BOLD_ON   = { ESC, 'E', 1 };
-    private static final byte[] BOLD_OFF  = { ESC, 'E', 0 };
     private static final byte[] ALIGN_LEFT   = { ESC, 'a', 0x00 };
     private static final byte[] ALIGN_CENTER = { ESC, 'a', 0x01 };
     private static final byte[] FONT_SMALL  = { ESC, 'M', 1 };
@@ -244,13 +242,13 @@ public class TemplateRenderer {
                 return;
             }
 
-            boolean bold = false;
             boolean center = false;
 
-            while (line.contains("[BOLD]") && line.contains("[/BOLD]")) {
-                bold = true;
-                line = line.replace("[BOLD]", "").replace("[/BOLD]", "");
-            }
+            // [BOLD] tags are still accepted for backward compatibility with
+            // templates saved on disk or edited via API, but they no longer
+            // change the print style: every ticket prints in normal weight.
+            // Strip the tags so an old template never prints them literally.
+            line = line.replace("[BOLD]", "").replace("[/BOLD]", "");
             while (line.contains("[CENTER]") && line.contains("[/CENTER]")) {
                 center = true;
                 line = line.replace("[CENTER]", "").replace("[/CENTER]", "");
@@ -258,27 +256,22 @@ public class TemplateRenderer {
 
             line = resolve(line, data);
 
-            boolean isThinSep  = line.trim().matches("-{3,}");
-            boolean isBoldSep  = line.trim().matches("={3,}");
+            boolean isSep = line.trim().matches("-{3,}") || line.trim().matches("={3,}");
 
-            if (isThinSep || isBoldSep) {
+            if (isSep) {
                 // No extra LF here: with ESC 2 (printer default pitch) the
                 // previous line's advance already leaves air; adding one more
                 // line doubled the gap between the text and the dashes.
-                if (isBoldSep) out.write(BOLD_ON);
                 out.write(repeat('-', COLUMNS));
-                if (isBoldSep) out.write(BOLD_OFF);
                 out.write(LF);
                 return;
             }
 
             if (center) out.write(ALIGN_CENTER);
-            if (bold) out.write(BOLD_ON);
 
             out.write(line.getBytes(StandardCharsets.UTF_8));
             out.write(LF);
 
-            if (bold) out.write(BOLD_OFF);
             if (center) out.write(ALIGN_LEFT);
 
         } catch (IOException e) {
@@ -367,14 +360,10 @@ public class TemplateRenderer {
             try {
                 if (line.trim().equals("[CUT]")) { writeCut(out); continue; }
 
-                boolean bold = false;
                 boolean center = false;
                 String resolved = line;
 
-                while (resolved.contains("[BOLD]") && resolved.contains("[/BOLD]")) {
-                    bold = true;
-                    resolved = resolved.replace("[BOLD]", "").replace("[/BOLD]", "");
-                }
+                resolved = resolved.replace("[BOLD]", "").replace("[/BOLD]", "");
                 while (resolved.contains("[CENTER]") && resolved.contains("[/CENTER]")) {
                     center = true;
                     resolved = resolved.replace("[CENTER]", "").replace("[/CENTER]", "");
@@ -403,10 +392,8 @@ public class TemplateRenderer {
                 }
 
                 if (center) out.write(ALIGN_CENTER);
-                if (bold) out.write(BOLD_ON);
                 out.write(resolved.getBytes(StandardCharsets.UTF_8));
                 out.write(LF);
-                if (bold) out.write(BOLD_OFF);
                 if (center) out.write(ALIGN_LEFT);
 
             } catch (IOException e) {
@@ -430,13 +417,10 @@ public class TemplateRenderer {
             if (line.isBlank()) continue;
 
             try {
-                boolean bold = false, center = false;
+                boolean center = false;
                 String resolved = line;
 
-                while (resolved.contains("[BOLD]") && resolved.contains("[/BOLD]")) {
-                    bold = true;
-                    resolved = resolved.replace("[BOLD]", "").replace("[/BOLD]", "");
-                }
+                resolved = resolved.replace("[BOLD]", "").replace("[/BOLD]", "");
                 while (resolved.contains("[CENTER]") && resolved.contains("[/CENTER]")) {
                     center = true;
                     resolved = resolved.replace("[CENTER]", "").replace("[/CENTER]", "");
@@ -511,7 +495,6 @@ public class TemplateRenderer {
                 }
 
                 if (center) out.write(ALIGN_CENTER);
-                if (bold) out.write(BOLD_ON);
 
                 // {{DOT:label:value}} → "LABEL: ..... $ VALUE" with dot leaders
                 if (resolved.contains("{{DOT:")) {
@@ -520,7 +503,6 @@ public class TemplateRenderer {
 
                 out.write(resolved.getBytes(StandardCharsets.UTF_8));
                 out.write(LF);
-                if (bold) out.write(BOLD_OFF);
                 if (center) out.write(ALIGN_LEFT);
             } catch (IOException e) {
                 Log.errorf("Shift close render error: %s", e.getMessage());
@@ -550,14 +532,14 @@ public class TemplateRenderer {
     public static String shiftCloseTemplate() {
         return """
 
-{#reprint}[CENTER][BOLD]*** REIMPRESION ***[/BOLD][/CENTER]
+{#reprint}[CENTER]*** REIMPRESION ***[/CENTER]
 {/reprint}
-[CENTER][BOLD]{{location_name}}[/BOLD][/CENTER]
+[CENTER]{{location_name}}[/CENTER]
 [CENTER]{{location_address}}[/CENTER]
 [CENTER]R.U.C.: {{location_ruc}}[/CENTER]
 [CENTER]TELEFONO: {{location_phone}}[/CENTER]
 ---
-[CENTER][BOLD]CIERRE DE TURNO[/BOLD][/CENTER]
+[CENTER]CIERRE DE TURNO[/CENTER]
 ---
 FECHA: {{date}}  HORA: {{time}}
 USUARIO: {{user_name}}
@@ -565,7 +547,7 @@ TURNO: #{{shift_id}}
 APERTURA: {{opened_at}}
 CIERRE: {{closed_at}}
 ---
-[CENTER][BOLD]RESUMEN DE EFECTIVO[/BOLD][/CENTER]
+[CENTER]RESUMEN DE EFECTIVO[/CENTER]
 ---
 {{DOT:(+) APERTURA: {{opening_cash}}}}
 {{DOT:(+) VENTAS EFECTIVO ({{sales_cash_count}}): {{sales_cash}}}}
@@ -582,18 +564,18 @@ CIERRE: {{closed_at}}
 {#shortage}[CENTER]FALTANTE: $ {{shortage}}[/CENTER]
 {/shortage}
 ---
-{#noncash}[CENTER][BOLD]OTRAS FORMAS DE PAGO[/BOLD][/CENTER]
+{#noncash}[CENTER]OTRAS FORMAS DE PAGO[/CENTER]
 ---
 {{noncash_lines}}
 ---
 {/noncash}
 
-{#meters}[CENTER][BOLD]LECTURAS DE MEDIDORES[/BOLD][/CENTER]
+{#meters}[CENTER]LECTURAS DE MEDIDORES[/CENTER]
 ---
 {{meter_lines}}
 ---
 {/meters}
-[CENTER][BOLD]TOTAL VENTAS DEL TURNO: $ {{total_sales}}[/BOLD][/CENTER]
+[CENTER]TOTAL VENTAS DEL TURNO: $ {{total_sales}}[/CENTER]
 ---
 [CENTER]POWERFIN GAS[/CENTER]
 .
@@ -620,14 +602,14 @@ CIERRE: {{closed_at}}
     public static String cashMovementTemplate() {
         return """
 
-{#reprint}[CENTER][BOLD]*** REIMPRESION ***[/BOLD][/CENTER]
+{#reprint}[CENTER]*** REIMPRESION ***[/CENTER]
 {/reprint}
-[CENTER][BOLD]{{location_name}}[/BOLD][/CENTER]
+[CENTER]{{location_name}}[/CENTER]
 [CENTER]{{location_address}}[/CENTER]
 [CENTER]R.U.C.: {{location_ruc}}[/CENTER]
 [CENTER]TELEFONO: {{location_phone}}[/CENTER]
 ---
-[CENTER][BOLD]{{movement_type}}[/BOLD][/CENTER]
+[CENTER]{{movement_type}}[/CENTER]
 ---
 TRANSACCION: {{movement_id}}
 TURNO:       {{shift_id}}
@@ -637,7 +619,7 @@ USUARIO: {{user_name}}
 ---
 CONCEPTO: {{observation}}
 ---
-[CENTER][BOLD]TOTAL:  ${{amount}}[/BOLD][/CENTER]
+[CENTER]TOTAL:  ${{amount}}[/CENTER]
 ---
 [CENTER]DOCUMENTO SIN VALIDEZ TRIBUTARIA[/CENTER]
 [CENTER]COMPROBANTE INTERNO[/CENTER]
@@ -655,9 +637,9 @@ CONCEPTO: {{observation}}
     public static String defaultTemplate() {
         return """
 
-{#reprint}[CENTER][BOLD]*** REIMPRESION ***[/BOLD][/CENTER]
+{#reprint}[CENTER]*** REIMPRESION ***[/CENTER]
 {/reprint}
-[CENTER][BOLD]{{location_name}}[/BOLD][/CENTER]
+[CENTER]{{location_name}}[/CENTER]
 [CENTER]R.U.C.: {{location_ruc}}[/CENTER]
 [CENTER]DIRECCION: {{location_address}}[/CENTER]
 [CENTER]TELEFONO: {{location_phone}}[/CENTER]
@@ -688,7 +670,7 @@ PRECIO UNITARIO: $ {{unit_price}}
 SUBTOTAL: $ {{subtotal}}
 {{tax_label}}: $ {{tax_amount}}
 ===
-[CENTER][BOLD]TOTAL:  ${{amount}}[/BOLD][/CENTER]
+[CENTER]TOTAL:  ${{amount}}[/CENTER]
 ===
 FORMA DE PAGO: {{payment_method}}
 {#credit}---

@@ -155,8 +155,6 @@ public class PrintResource {
     private byte[] buildTestTicket(String printerIp, String dateTime) {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         try {
-            byte[] boldOn  = { 0x1B, '!', 0x08 };
-            byte[] boldOff = { 0x1B, '!', 0x00 };
             byte[] center  = { 0x1B, 'a', 0x01 };
             byte[] left    = { 0x1B, 'a', 0x00 };
             byte[] lf      = { '\n' };
@@ -166,12 +164,10 @@ public class PrintResource {
 
             out.write(lf);
             out.write(center);
-            out.write(boldOn);
             out.write(dashes.getBytes()); out.write(lf);
             out.write("    PRUEBA DE IMPRESORA".getBytes()); out.write(lf);
             out.write(("    " + printerIp + " — " + dateTime).getBytes()); out.write(lf);
             out.write(dashes.getBytes()); out.write(lf);
-            out.write(boldOff);
             out.write(left);
             out.write(lf);
             out.write("Si puede leer este ticket,".getBytes()); out.write(lf);
